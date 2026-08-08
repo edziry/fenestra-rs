@@ -30,7 +30,7 @@ transactions so runtime convenience cannot silently determine the upstream IR.
 
 `fenestra-ui-ir` owns the following unpublished prototype contracts:
 
-- a supported schema format version;
+- a supported schema format version plus authored schema namespace and revision;
 - numeric `ComponentTypeId`, `PropertyId`, `TemplateNodeId`,
   `StructuralRegionId`, and `SourceId` values with explicit lookup scopes;
 - half-open byte-range `SourceSpan` anchors with a distinct synthetic variant;
@@ -39,7 +39,7 @@ transactions so runtime convenience cannot silently determine the upstream IR.
 - component property schemas containing a type, default value, source span,
   and declared invalidation set;
 - one construction program containing template nodes and keyed structural
-  regions;
+  regions with declared structural invalidation;
 - validation into an immutable representation with deterministic iteration;
 - typed validation errors that retain the source span responsible for failure.
 
@@ -48,13 +48,21 @@ The invalidation vocabulary contains `structure`, `style-match`, `intrinsic`,
 stable iteration order for experiment artifacts. The representation of the set
 is private and replaceable.
 
-Component identity is `(SchemaVersion, ComponentTypeId)`, and property identity
-is `(SchemaVersion, ComponentTypeId, PropertyId)`. Template-node and region IDs
-are scoped to one construction program. `SourceId` is scoped to the source
-bundle supplied by the fixture. Numeric zero is a valid ID, never a sentinel.
-All IDs and byte offsets use `u32`; keyed member keys use `u64`. None are
-registry assignments, serialized ABI
-promises, runtime identities, or trace correlation IDs.
+`SchemaFormatVersion` describes how to interpret a manifest; it is not schema
+identity. A manifest declares a `SchemaNamespace` and `SchemaRevision`.
+Component IDs are local to that manifest, and property IDs are local to one
+component. Template-node and region IDs are local to one construction program.
+`SourceId` is local to the source bundle supplied by the fixture. Numeric zero
+is a valid ID, never a sentinel. Local IDs, revisions, and byte offsets use
+`u32`; schema namespaces and keyed member keys use `u64`. None are registry
+assignments, serialized ABI promises, runtime identities, or trace correlation
+IDs.
+
+Raw local IDs are references, not capabilities. `ValidatedSchema` receives a
+private validation domain, and `ValidatedConstruction` retains that exact schema
+through shared immutable ownership. Borrowed validated references resolve only
+through their owning receiver. A raw ID from another manifest or program cannot
+be used as a globally unique handle, even when its number is equal.
 
 A concrete source span is the half-open byte range `[start, end)`, and an empty
 range is valid. `SourceId` is only an opaque diagnostic namespace token in this
@@ -83,9 +91,13 @@ ConstructionProgram
        -> owner node
        -> repeat-body template root
        -> ordered initial u64 keys
+       -> declared structural invalidation
 
-validate_and_link(manifest, construction)
-  -> ValidatedConstruction
+validate_schema(manifest, limits)
+  -> ValidatedSchema
+
+validate_construction(validated_schema, construction, limits)
+  -> ValidatedConstruction retaining that exact schema
 ```
 
 Each node's child-slot vector defines exact order among static children and
@@ -116,12 +128,14 @@ programs.
 
 Validation fails closed unless all of these conditions hold:
 
-1. The manifest uses the supported `SchemaVersion`. The construction header
-   uses the supported `ConstructionFormatVersion` and references that same
-   schema version.
+1. The manifest uses the supported `SchemaFormatVersion`. The construction
+   header uses the supported `ConstructionFormatVersion` and references the
+   manifest's exact authored namespace and revision.
 2. Component IDs are unique; property IDs are unique within their component.
 3. Every property default matches its declared bootstrap value type and has a
-   non-empty invalidation set.
+   non-empty invalidation set. A direct property cannot declare `structure` or
+   `surface`; those transitions are owned by structural regions and runtime or
+   platform inputs respectively.
 4. Every initial assignment names a property owned by the node's component,
    has the declared type, and appears at most once per node.
 5. Node and region IDs are unique, and every component, static child, region,
@@ -130,7 +144,8 @@ Validation fails closed unless all of these conditions hold:
    or repeat-body declaration. There is exactly one program root, and template
    ownership is acyclic.
 7. Every region is placed exactly once under its declared owner, and no two
-   initial keys of one region are equal.
+   initial keys of one region are equal. Its invalidation is non-empty, contains
+   `structure`, and does not contain `surface`.
 8. Every byte span has `start <= end`; synthetic spans need no numeric sentinel.
 
 Manifest and construction headers, component, property, node, initial-property,
@@ -142,21 +157,31 @@ edge that first closes it.
 Validation reports the first error in this deterministic traversal: headers,
 components and their properties in declaration order, nodes and their contents
 in declaration order, regions and initial keys in declaration order, then a
-depth-first ownership walk using node declaration order, child-slot order, and
-initial-key order. Lookup tables may accelerate validation but never choose the
-diagnostic.
+depth-first ownership walk using node declaration and child-slot order. Initial
+keys never add traversal edges; one region adds one edge to its repeat body.
+Lookup tables may accelerate validation but never choose the diagnostic.
+
+Forward references are allowed. Validation may preindex the first declaration
+of each ID, but duplicate and reference errors are still emitted only by the
+documented declaration-order traversal. A region's repeat body contributes one
+template edge regardless of its initial-key count. A missing repeat body or a
+cycle through that edge uses the region record span; owner mismatch and repeated
+placement use the responsible `ChildSlot::Region` span. Owner mismatch wins when
+one slot is also a duplicate placement. Unplaced regions are reported before
+node ownership, root count, and cycle validation.
 
 The exact provisional error kinds are:
 
 ```text
-unsupported-schema-version
+unsupported-schema-format
 unsupported-construction-format
-schema-version-mismatch
+schema-identity-mismatch
 invalid-source-span
 duplicate-component
 duplicate-property
 property-default-type-mismatch
 empty-property-invalidation
+invalid-property-invalidation
 duplicate-node
 duplicate-initial-property
 unknown-initial-property
@@ -169,19 +194,83 @@ missing-region-owner
 region-owner-mismatch
 duplicate-region-placement
 missing-region-template
+unplaced-region
 duplicate-node-owner
 invalid-root-count
 ownership-cycle
-unplaced-region
 duplicate-region-key
+invalid-region-invalidation
+limit-exceeded
 ```
 
-Within one record, checks use span, identity, references, then payload order;
+The list is exhaustive but does not define global priority. Within one record,
+checks use span, identity, references, then payload order;
 the taxonomy above breaks ties inside one category. Tests depend on the typed
 error kind and span, not prose formatting. Reachability
 is not a separate error: with resolved references and exactly one owner for
 every non-root node, a disconnected component is either another root or an
 ownership cycle.
+
+`limit-exceeded` carries one of these typed limit kinds: components,
+properties, templates, regions, child slots, initial properties, initial keys,
+template depth, or expanded initial instances.
+
+## Validation limits
+
+Both validation stages require an explicit `ValidationLimits`; there is no
+unbounded default. Every field is `usize`, and a value equal to the limit is
+accepted. Limits independently cap these global totals:
+
+- components in one manifest;
+- properties summed across all components;
+- templates and regions in one construction program;
+- child slots and initial properties summed across all templates;
+- initial keys summed across all regions;
+- template depth and expanded initial runtime instances.
+
+The validator:
+
+- uses maps keyed by declared IDs and never allocates a vector sized by the
+  largest numeric ID;
+- accepts sparse IDs, including `u32::MAX`, within record limits;
+- uses iterative ownership traversal rather than recursive DFS;
+- computes nested repeat expansion with checked addition and multiplication;
+- reports a typed limit error before exposing a validated output.
+
+Global validation priority is:
+
+1. header spans, supported formats, and authored schema identity;
+2. count limits in components, properties, templates, regions, child slots,
+   initial properties, then initial keys order;
+3. record spans and semantic validation in the declared stage order;
+4. region placement, including unplaced regions;
+5. node ownership, root count, and cycles;
+6. template depth;
+7. expanded initial instances.
+
+Count preflight uses only lengths and checked sums before allocating lookup
+tables. A count error uses the provided span of the first record that crosses
+the inclusive limit, even if that untrusted range is itself inverted; therefore
+the limit error wins for that record. Checked count overflow is the same typed
+limit error and uses the record whose addition overflowed.
+
+Root template depth is one. Every static-child or repeat-body edge adds one.
+The first edge entering depth `limit + 1` supplies the error span; if a zero
+limit rejects the root, the construction header supplies it. Traversal is
+iterative.
+
+Initial expansion starts with root multiplicity one. A static child inherits its
+owner multiplicity. A region repeat body receives `owner multiplicity * initial
+key count`. Each instantiated template contributes its multiplicity once, and
+the total is the checked sum across the template graph. The maximum is
+inclusive. Root overflow uses the construction header, static expansion uses
+the responsible `ChildSlot::Static`, and repeat multiplication or addition uses
+the region record. Empty regions contribute zero body instances. All arithmetic
+uses `checked_add` and `checked_mul` before comparing the limit.
+
+The limits used by tests are reproducible harness inputs, not ratified product
+budgets. WU-0004 may impose a smaller runtime transaction capacity without
+changing this IR validation contract.
 
 ## Non-goals and replacement boundary
 
@@ -199,6 +288,34 @@ This unit does not add:
   layout, scene, renderer, GPU, platform, or native-resource types;
 - a stable API, ABI, version migration policy, or facade re-export.
 
+The exact prototype entry points consume their unvalidated inputs:
+
+```text
+validate_schema(SchemaManifest, ValidationLimits) -> ValidatedSchema
+validate_construction(&ValidatedSchema, ConstructionProgram, ValidationLimits)
+  -> ValidatedConstruction
+```
+
+Validated outputs use private immutable shared storage. A construction retains
+the exact `ValidatedSchema` supplied to its linker. They expose receiver-scoped
+read-only views such as component, property, root factory, child factory, region
+factory, repeat body, and initial keys. They do not expose raw input records,
+mutable slices, unchecked constructors, a validation-domain token, or `Deref`
+to input storage.
+
+Each successful schema validation creates one private `Arc`-backed schema
+domain. Clones share it; revalidating identical input creates another. Each
+successful construction validation likewise creates a separate construction
+domain and retains a clone of the exact schema `Arc`. Construction clones share
+both domains, while a second validation against the same schema creates a new
+construction domain. Domains are never public tokens, serialized data, debug
+fields, or trace IDs.
+
+`IrValidationError` has private fields plus typed `kind()` and `span()` accessors.
+Its manual `Debug` and `Display` show only the semantic error kind and opaque
+source anchor, never validation domains, dense indices, map layout, traversal
+state, property values, source text, or host paths.
+
 EXP-0007 must validate and evolve these schemas before either authoring route is
 accepted. WU-0007 adds a distinct provisional style program before the headless
 spine; it does not expand this unit. The closed value vocabulary and numeric IDs
@@ -209,7 +326,8 @@ the mutable fixture properties in this unit, not every future schema record.
 
 1. A minimal root, static child, initial property overrides, and empty and
    populated keyed regions validate into immutable, deterministic records.
-2. Unsupported and mismatched versions fail with typed errors.
+2. Unsupported formats and mismatched schema namespace or revision fail with
+   typed errors.
 3. A table-driven malformed-fixture corpus covers every listed validation kind
    and asserts the offending span, including duplicate and unknown initial
    properties, duplicate region placement, and an unplaced region.
@@ -229,6 +347,17 @@ the mutable fixture properties in this unit, not every future schema record.
 14. Numeric zero is accepted for every ID type.
 15. Two failures in one validation stage select the first declaration-order
     error.
+16. Two manifests with equal local IDs but different schema identities and
+    contracts cannot substitute for one another after validation.
+17. Sparse maximum numeric IDs validate without proportional allocation.
+18. Every validation-limit kind has a failing boundary case; deep or
+    multiplicative repeat expansion returns a typed error instead of panicking.
+19. Cloning a validated output shares its validation domain and remains
+    immutable; a separately validated output receives another domain.
+20. Property invalidation rejects `structure` and `surface`; region invalidation
+    requires `structure` and rejects `surface`.
+21. Error formatting exposes no validation domain, internal index, property
+    value, or source text.
 
 ## Verification and exit
 

@@ -53,10 +53,12 @@ Branch: `feat/provisional-typed-ir`
 - Research: map the shared schema, specialized construction, source-anchor,
   keyed-region, value-type, and declared invalidation constraints from the
   baseline without selecting authoring syntax.
-- Planning: define version scope, ID ownership, validation order, immutable
-  output, error anchors, explicit non-goals, and the runtime replacement seam.
-- Implementation: write failing schema, graph, region, value, span, version,
-  and invalidation tests before adding the smallest hand-authored fixture IR.
+- Planning: define format and identity scope, validation domains and limits,
+  validation order, immutable output, error anchors, explicit non-goals, and the
+  runtime replacement seam.
+- Implementation: write failing schema, graph, region, value, span, format,
+  identity, limit, and invalidation tests before adding the smallest
+  hand-authored fixture IR.
 - Verification: prove deterministic validation and iteration, dependency
   direction, unpublished status, and rejection of every invariant class in the
   versioned malformed-fixture corpus.

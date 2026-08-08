@@ -288,9 +288,9 @@ research, planning, implementation, and verification artifacts are specified in
    Linux and Windows CI, and make all packages `publish = false`.
 2. `feat/runtime-identity-tree`: add typed generational IDs and the minimal
    logical tree through failing lifecycle and stale-handle tests first.
-3. `feat/provisional-typed-ir`: add the minimal versioned schema, construction
-   fixture, source anchors, keyed-region descriptors, and declared invalidation
-   metadata required by later runtime work.
+3. `feat/provisional-typed-ir`: add the minimal bounded, versioned schema,
+   construction fixture, source anchors, keyed-region descriptors, and declared
+   invalidation metadata required by later runtime work.
 4. `feat/runtime-transactions`: add typed property mutation, keyed fragment
    operations, validation, atomic generations, and rollback-on-failure tests.
 5. `test/runtime-oracles`: add clean reconstruction, generated mutation
