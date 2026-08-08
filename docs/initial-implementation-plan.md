@@ -1,7 +1,7 @@
 # Initial implementation plan
 
-Status: proposed
-Scope: pre-alpha implementation bootstrap and EXP-0001 preparation
+Status: active
+Scope: pre-alpha implementation bootstrap and EXP-0001 execution
 Research baseline: `fenestra-research` commit `176c42139776ed9f1ef879cd135bddadaf12a9da`
 Last updated: 2026-08-08
 
@@ -38,7 +38,8 @@ hand-authored typed IR
 Hand-authored IR is deliberate. EXP-0001 needs a construction input before
 EXP-0007 can validate the two real authoring frontends. Starting with a small
 typed fixture breaks that dependency without turning the fixture syntax into a
-framework contract.
+framework contract. The fixture still uses distinct construction and style
+programs linked by typed schemas; it is not a general DOM-like representation.
 
 ## Non-negotiable boundaries
 
@@ -61,17 +62,52 @@ framework contract.
 - Mobile work is limited to assumption audits and fake lifecycle inputs until a
   separate scope decision authorizes a backend.
 
+## Required delivery cycle
+
+Every implementation unit follows the same four-stage trail:
+
+1. Research: inspect the current repository state and the smallest relevant
+   primary or versioned sources. Record constraints, alternatives, unknowns,
+   and the evidence that permits work to begin.
+2. Planning: state the owned responsibility, explicit non-goals, dependency
+   direction, failing test or correctness oracle, and exit criteria before
+   introducing behavior.
+3. Implementation: write the failing test first, confirm its failure, implement
+   the smallest complete behavior, and refactor only while the tests remain
+   green.
+4. Verification: run formatting, Clippy with warnings denied, tests,
+   documentation, manifest and dependency checks, ASCII and file-size checks,
+   then record limitations without upgrading incomplete evidence into a claim.
+
+Research artifacts live in the separate `fenestra-research` repository; this
+source repository must not grow a `research/` subtree. Planning, code, tests,
+and verification artifacts live here and link back to an immutable research
+commit. If no new research is needed, the plan must cite the governing baseline
+and explain why it is sufficient.
+
+Research and planning are not substitutes for executable evidence. Likewise, a
+passing implementation is not complete until its assumptions, verification,
+and remaining limitations are versioned.
+
+Definition of ready: a unit has a research baseline, owned responsibility,
+non-goals, replacement boundary, correctness oracle or expected failing test,
+and explicit exit checks. Definition of done: its implementation, required
+oracles, verification commands, limitations, and research backlink are
+versioned and independently reproducible.
+
 ## Governance gates before publication
 
 These items do not block unpublished prototypes, but they block crate
 publication or a stability promise:
 
-1. Resolve the registry namespace. The `fenestra`, `fenestra-core`, and
-   `fenestra-shell` package names are already used by another Rust GUI project;
-   see the existing
+1. The selected registry family is `fenestra-ui`. The `fenestra`,
+   `fenestra-core`, and `fenestra-shell` package names are already used by
+   another Rust GUI project; see the existing
    [`fenestra` 0.40.0 package](https://crates.io/crates/fenestra/0.40.0).
-   All initial workspace packages therefore use provisional `fenestra-lab-*`
-   names and set `publish = false`.
+   Initial packages use `fenestra-ui` and `fenestra-ui-*` names, with Rust crate
+   identifiers such as `fenestra_ui_runtime`, but set `publish = false`. A local
+   name does not reserve its registry entry, so availability and publication
+   timing remain explicit release gates.
 2. Choose and version the project license. The repository currently has no
    license, so no manifest may imply one.
 3. Separate the pinned development toolchain from the eventual MSRV. The
@@ -97,37 +133,43 @@ fenestra-rs/
   rust-toolchain.toml
   rustfmt.toml
   crates/
-    fenestra-lab-ir/
-    fenestra-lab-runtime/
-    fenestra-lab-testkit/
+    fenestra-ui/
+    fenestra-ui-ir/
+    fenestra-ui-runtime/
+    fenestra-ui-testkit/
   probes/
     exp-0001-spine/
 ```
 
-All four packages start at `0.0.0` with `publish = false`.
+All five packages start at `0.0.0` with `publish = false`.
 
-`fenestra-lab-ir` owns only versioned component schemas, typed property IDs,
+`fenestra-ui` is the unpublished facade. It owns no behavior during bootstrap
+and exposes only contracts that have already passed their owning experiment.
+
+`fenestra-ui-ir` owns only versioned component schemas, typed property IDs,
 construction instructions, style instructions, source spans, structural-region
 descriptors, and declared invalidation metadata. It owns no runtime geometry or
 mutable UI state.
 
-`fenestra-lab-runtime` owns generational identities, the logical tree, property
+`fenestra-ui-runtime` owns generational identities, the logical tree, property
 slots, keyed fragments, transactions, projection generations, the bounded
 scheduler, and snapshot publication. Its initial modules should remain inside
 one crate; style, layout, input, scene, and reactivity are not separate crates
 until replacement or dependency boundaries require that split.
 
-`fenestra-lab-testkit` owns fake clocks, fake platform and renderer adapters,
+`fenestra-ui-testkit` owns fake clocks, fake platform and renderer adapters,
 the clean-rebuild oracle, deterministic event logs, generated mutation
 sequences, fixtures, and failure injection. Product code must not depend on it.
 
-`exp-0001-spine` is a disposable binary and integration harness. Candidate
-windowing, layout, text, renderer, or GPU dependencies enter through this probe
-or a later adapter package, not through an accidental public API.
+`fenestra-ui-exp-0001-spine`, stored at `probes/exp-0001-spine`, is a disposable
+binary and integration harness. Candidate windowing, layout, text, renderer, or
+GPU dependencies enter through this probe or a later adapter package, not
+through an accidental public API.
 
-A proc-macro package is added only when EXP-0007 begins. Rust requires that
-technical crate boundary, but it must lower into the same versioned schema as
-the future `.fen` compiler instead of embedding separate runtime semantics.
+The `fenestra-ui-macros` proc-macro package is added only when EXP-0007 begins.
+Rust requires that technical crate boundary, but it must lower into the same
+versioned schema as the future `.fen` compiler instead of embedding separate
+runtime semantics.
 
 ## First vertical slice
 
@@ -163,7 +205,8 @@ The initial native probe then replaces only the fake platform and renderer. It
 opens one opaque window, renders rectangles, handles pointer input, resize,
 scale, and close, and records an end-to-end correlated trace. Transparency,
 text, accessibility, richer input, and special-window behavior follow as
-separate increments.
+separate increments. One reference environment validates only the probe seam;
+it cannot establish Windows, Wayland, native X11, or XWayland support.
 
 ## Required oracles and tests
 
@@ -236,11 +279,13 @@ debug the harness, but cannot approve a feasibility gate.
 
 ## Implementation sequence
 
-Each item is a focused squash-merge unit after this planning change:
+Each item is a focused squash-merge unit after this planning change. Its
+research, planning, implementation, and verification artifacts are specified in
+[bootstrap-work-units.md](bootstrap-work-units.md).
 
-1. `build/bootstrap-workspace`: create the unpublished workspace, pin the exact
-   development toolchain, add shared lints, keep `Cargo.lock`, add Linux and
-   Windows CI, and make all packages `publish = false`.
+1. `build/bootstrap-workspace`: create the unpublished `fenestra-ui` workspace,
+   pin the exact development toolchain, add shared lints, keep `Cargo.lock`, add
+   Linux and Windows CI, and make all packages `publish = false`.
 2. `feat/runtime-identity-tree`: add typed generational IDs and the minimal
    logical tree through failing lifecycle and stale-handle tests first.
 3. `feat/runtime-transactions`: add typed property mutation, keyed fragment
@@ -253,19 +298,20 @@ Each item is a focused squash-merge unit after this planning change:
    complete headless data flow.
 7. `experiment/native-spine`: admit one screened windowing and renderer
    candidate behind disposable adapters, retain the minimal geometry projection,
-   and produce the first native frame and environment manifest.
+   preserve an owned-surface export route as an early screening criterion, and
+   produce the first native frame and environment manifest.
 8. `experiment/typed-authoring`: begin EXP-0007 by validating and evolving the
    provisional shared schemas, then lower equivalent `.fen` and `ui!` fixtures
    into them after the transaction seam is executable.
 
-Layout conformance corpus preparation and the mobile-assumption inventory may
-run in parallel. Text, IME, accessibility, rich 2D, owned-surface export, and
-the drawn-control design system build on the spine as their prerequisite seams
-become testable.
+Layout conformance corpus preparation and the mobile-assumption inventory use
+the same four-stage protocol and may run in parallel. Text, IME, accessibility,
+rich 2D, owned-surface export, and the drawn-control design system build on the
+spine as their prerequisite seams become testable.
 
 ## Decisions deliberately left open
 
-- Public package names, facade shape, SemVer policy, and registry publication.
+- Facade shape, SemVer policy, registry reservation, and publication timing.
 - Final MSRV and stable support cadence.
 - Exact `.fen`, `ui!`, expression, style, selector, and reload syntax.
 - Own runtime components versus reusable reactive machinery.
@@ -284,16 +330,15 @@ An implementation choice moves out of this list only with a versioned fixture,
 correctness oracle, dependency record, measured result where applicable, and an
 ADR that states its replacement boundary.
 
-## Exit criteria for the bootstrap program
+## Exit criteria for the headless bootstrap goal
 
-The bootstrap program is ready for deeper subsystem work when:
+The active headless bootstrap goal is ready for deeper subsystem work when:
 
 - the unpublished workspace is reproducible on Linux and Windows;
 - the headless spine passes every identity, transaction, projection,
   reentrancy, boundedness, and oracle test;
-- one native reference lane produces an interactive correlated frame without
-  leaking candidate APIs into the runtime;
 - failures and unsupported capabilities are typed and reproducible;
 - the trace and environment manifests are versioned;
-- open dependency, platform, budget, and naming decisions remain explicit;
+- open dependency, platform, budget, crate-boundary, and registry decisions
+  remain explicit;
 - no result is described as product support or feasibility proof prematurely.
