@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod model;
+
 use fenestra_ui_ir::prototype::{
     ChildSlot, ComponentSchema, ComponentTypeId, ConstructionProgram, InitialKey, InitialProperty,
     InvalidationClass, InvalidationSet, PropertyId, PropertySchema, PropertyValue,
