@@ -24,3 +24,6 @@ pub use mutation::{
 pub use state::RuntimeGeneration;
 pub use transaction::{CommitReceipt, UiRuntime, UiTransaction};
 pub use view::{CommittedRuntimeSnapshot, KeyedMemberIter};
+
+#[cfg(test)]
+mod tests;
