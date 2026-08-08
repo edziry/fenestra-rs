@@ -156,10 +156,12 @@ edge that first closes it.
 
 Validation reports the first error in this deterministic traversal: headers,
 components and their properties in declaration order, nodes and their contents
-in declaration order, regions and initial keys in declaration order, then a
-depth-first ownership walk using node declaration and child-slot order. Initial
-keys never add traversal edges; one region adds one edge to its repeat body.
-Lookup tables may accelerate validation but never choose the diagnostic.
+in declaration order, then regions and initial keys in declaration order.
+Multiple ownership registers all static edges in node and child-slot order,
+then repeat-body ownership in region declaration order. Cycle, depth, and
+expansion walks use child-slot order, with a placed region contributing one edge
+to its repeat body. Initial keys never add traversal edges. Lookup tables may
+accelerate validation but never choose the diagnostic.
 
 Forward references are allowed. Validation may preindex the first declaration
 of each ID, but duplicate and reference errors are still emitted only by the
@@ -297,11 +299,12 @@ validate_construction(&ValidatedSchema, ConstructionProgram, ValidationLimits)
 ```
 
 Validated outputs use private immutable shared storage. A construction retains
-the exact `ValidatedSchema` supplied to its linker. They expose receiver-scoped
-read-only views such as component, property, root factory, child factory, region
-factory, repeat body, and initial keys. They do not expose raw input records,
-mutable slices, unchecked constructors, a validation-domain token, or `Deref`
-to input storage.
+the exact `ValidatedSchema` supplied to its linker. Receiver-scoped read-only
+views expose component properties, defaults and invalidation, template
+components and resolved initial overrides, effective values, ordered child
+factories, region owner and repeat-body factories, structural invalidation, and
+initial keys. They do not expose raw input records, mutable slices, unchecked
+constructors, a validation-domain token, or `Deref` to input storage.
 
 Each successful schema validation creates one private `Arc`-backed schema
 domain. Clones share it; revalidating identical input creates another. Each
@@ -340,15 +343,16 @@ the mutable fixture properties in this unit, not every future schema record.
 9. Missing, repeated, or mismatched region placement and duplicate keys fail.
 10. Invalidation union and iteration cover all nine labels deterministically.
 11. Diagnostics retain the offending source anchor.
-12. Two regions among static children preserve exact placement, including when
-    either region is empty.
+12. One populated region and one adjacent empty region among static children
+    preserve exact placement.
 13. Same local property IDs in different components and same template and region
     IDs in separately validated programs do not collide across their scopes.
 14. Numeric zero is accepted for every ID type.
 15. Two failures in one validation stage select the first declaration-order
     error.
-16. Two manifests with equal local IDs but different schema identities and
-    contracts cannot substitute for one another after validation.
+16. Construction rejects a namespace or revision mismatch; separately validated
+    schemas with equal local IDs have distinct domains, and construction retains
+    the exact schema domain supplied to validation.
 17. Sparse maximum numeric IDs validate without proportional allocation.
 18. Every validation-limit kind has a failing boundary case; deep or
     multiplicative repeat expansion returns a typed error instead of panicking.
@@ -358,6 +362,10 @@ the mutable fixture properties in this unit, not every future schema record.
     requires `structure` and rejects `surface`.
 21. Error formatting exposes no validation domain, internal index, property
     value, or source text.
+22. Depth and expansion diagnostics select the first authored edge, including
+    when later siblings would also fail or overflow.
+23. Deep static ownership and multiplicative repeat chains complete iteratively
+    or return their typed bounded error without recursion or arithmetic wrap.
 
 ## Verification and exit
 
