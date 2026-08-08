@@ -44,6 +44,77 @@ pub(super) enum Operation {
     },
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum CommitCheckpoint {
+    AfterDraft,
+    AfterApply,
+    BeforeValidation,
+    AfterValidation,
+    AfterPreparation,
+}
+
+#[derive(Clone, Copy)]
+struct CommitControl {
+    panic_at: Option<CommitCheckpoint>,
+    corrupt_before_validation: bool,
+}
+
+impl CommitControl {
+    const NONE: Self = Self {
+        panic_at: None,
+        corrupt_before_validation: false,
+    };
+
+    fn panic_if(self, checkpoint: CommitCheckpoint) {
+        if self.panic_at == Some(checkpoint) {
+            panic!("injected commit panic");
+        }
+    }
+
+    fn before_validation(self, state: &mut RuntimeState) {
+        if self.corrupt_before_validation {
+            let root = state
+                .tree
+                .root()
+                .expect("test corruption requires a runtime root");
+            state
+                .tree
+                .value_mut_for_transaction(root)
+                .expect("test corruption requires a live root")
+                .properties
+                .clear();
+        }
+        self.panic_if(CommitCheckpoint::BeforeValidation);
+    }
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(super) enum CommitTestHook {
+    PanicAfterDraft,
+    PanicAfterApply,
+    PanicAfterValidation,
+    PanicAfterPreparation,
+    CorruptBeforeValidation,
+}
+
+#[cfg(test)]
+impl CommitTestHook {
+    fn control(self) -> CommitControl {
+        let (panic_at, corrupt_before_validation) = match self {
+            Self::PanicAfterDraft => (Some(CommitCheckpoint::AfterDraft), false),
+            Self::PanicAfterApply => (Some(CommitCheckpoint::AfterApply), false),
+            Self::PanicAfterValidation => (Some(CommitCheckpoint::AfterValidation), false),
+            Self::PanicAfterPreparation => (Some(CommitCheckpoint::AfterPreparation), false),
+            Self::CorruptBeforeValidation => (None, true),
+        };
+        CommitControl {
+            panic_at,
+            corrupt_before_validation,
+        }
+    }
+}
+
 /// Detached bounded mutation plan targeting one exact committed state.
 pub struct UiTransaction {
     base: Arc<RuntimeState>,
@@ -180,6 +251,14 @@ impl UiRuntime {
         &mut self,
         transaction: UiTransaction,
     ) -> Result<CommitReceipt, TransactionError> {
+        self.commit_inner(transaction, CommitControl::NONE)
+    }
+
+    fn commit_inner(
+        &mut self,
+        transaction: UiTransaction,
+        control: CommitControl,
+    ) -> Result<CommitReceipt, TransactionError> {
         if let Some(error) = transaction.poison {
             return Err(error);
         }
@@ -188,10 +267,14 @@ impl UiRuntime {
         }
 
         let mut draft = transaction.base.fork_for_transaction();
+        control.panic_if(CommitCheckpoint::AfterDraft);
         let mut records = self.apply_operations(&mut draft, transaction.operations)?;
+        control.panic_if(CommitCheckpoint::AfterApply);
+        control.before_validation(&mut draft);
         draft
             .validate(&self.construction, self.capacity)
             .map_err(|()| TransactionError::new(TransactionErrorKind::InvariantViolation, None))?;
+        control.panic_if(CommitCheckpoint::AfterValidation);
         records.retain(MutationRecord::is_effective);
         let invalidation = records.iter().fold(InvalidationSet::NONE, |set, record| {
             set.union(record.invalidation())
@@ -224,6 +307,7 @@ impl UiRuntime {
         draft.generation = generation;
         let prepared = Arc::new(draft);
         self.retired.reserve(1);
+        control.panic_if(CommitCheckpoint::AfterPreparation);
 
         let previous = std::mem::replace(&mut self.state, prepared);
         self.retired.push(Arc::downgrade(&previous));
@@ -233,6 +317,22 @@ impl UiRuntime {
             invalidation,
             _retired_generation: Some(previous),
         })
+    }
+
+    #[cfg(test)]
+    pub(super) fn commit_with_test_hook(
+        &mut self,
+        transaction: UiTransaction,
+        hook: CommitTestHook,
+    ) -> Result<CommitReceipt, TransactionError> {
+        self.commit_inner(transaction, hook.control())
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_generation_for_test(&mut self, value: u64) {
+        Arc::get_mut(&mut self.state)
+            .expect("test generation mutation requires no retained current snapshot")
+            .set_generation_for_test(value);
     }
 }
 

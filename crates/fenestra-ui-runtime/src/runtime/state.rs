@@ -57,6 +57,11 @@ pub(crate) struct RuntimeState {
 }
 
 impl RuntimeState {
+    #[cfg(test)]
+    pub(crate) fn set_generation_for_test(&mut self, value: u64) {
+        self.generation = RuntimeGeneration(value);
+    }
+
     pub(crate) fn fork_for_transaction(&self) -> Self {
         Self {
             generation: self.generation,
