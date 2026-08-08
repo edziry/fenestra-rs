@@ -13,6 +13,7 @@ The versioned
 already fixes the behavior required for the first identity experiment:
 
 - every logical node has a stable slot and generation;
+- every handle is scoped to one owning tree and fails closed in another tree;
 - structural removal retires identities transactionally;
 - derived data never trusts an unchecked stale handle;
 - slot reuse changes the generation and fails closed;
@@ -30,16 +31,23 @@ would enlarge the graph before the necessary API and performance evidence exist.
 
 `fenestra-ui-runtime` owns:
 
-- opaque `NodeId` values containing slot and generation;
+- opaque `NodeId` values containing a process-local tree domain, slot, and
+  generation;
 - allocation, removal, lookup, and safe slot reuse;
 - one rooted logical tree with authoritative parent and ordered child links;
 - subtree removal that invalidates every descendant handle;
 - invariant validation used by tests and later transaction boundaries.
 
-The generation counter is `u64`. A slot at the maximum generation is retired
-instead of wrapping and risking aliasing. Allocation failure at process address
-space limits follows `Vec` behavior and is not converted into a framework error
-in this experiment.
+The generation and tree-domain counters are `u64`. A slot at the maximum
+generation is retired instead of wrapping and risking aliasing. Creating a tree
+after exhausting the domain counter fails closed with a panic. Allocation
+failure at process address space limits follows `Vec` behavior and is not
+converted into a framework error in this experiment.
+
+The domain is unique only inside one process. It is deliberately not a stable
+serialization or trace identifier. Physical arena details are tested inside the
+runtime crate and are not exposed through the cross-crate prototype surface;
+`NodeId` also uses an opaque debug representation.
 
 ### Non-goals
 
@@ -59,19 +67,27 @@ module because Rust has no workspace-only visibility. Packages remain version
 
 1. A removed handle fails after its slot is reused by a new node.
 2. Removing a branch invalidates the branch and every descendant.
-3. Removing and inserting an unrelated node preserves surviving identities.
-4. A second root and a missing parent return typed errors without mutation.
-5. Parent and ordered-child links remain reciprocal after each operation.
-6. Removing the root empties the tree and permits a new root with a distinct
-   generation if its slot is reused.
+3. A handle from another or already destroyed tree cannot alias a live node.
+4. Removing and inserting an unrelated node preserves surviving identities.
+5. A second root, missing parent, and stale removal return typed errors without
+   mutation.
+6. Parent and ordered-child links remain reciprocal after each operation.
+7. Removing the root empties the tree and permits a new distinct root.
+8. A panicking value destructor cannot interrupt structural retirement.
+9. Deterministic branching operations match an independent reference model.
+10. Deliberately corrupted roots and links produce the expected invariant
+    errors.
+11. Cross-crate debug and error text do not reveal replaceable arena
+    coordinates.
 
 ## Implementation constraints
 
 - `#![forbid(unsafe_code)]` remains in force.
 - The arena and stored node representation remain private.
-- `NodeId` fields are private; prototype accessors exist only for test evidence.
+- `NodeId` fields and physical arena coordinates remain private.
 - Tree mutation validates the target before changing parent or root links.
-- Subtree removal unlinks once, then retires each reachable node exactly once.
+- Subtree removal allocates its retirement buffer before mutation, unlinks once,
+  retires every reachable node, and only then drops removed values.
 - No behavior from later transaction or scheduler work is pulled into this unit.
 
 ## Verification and exit
