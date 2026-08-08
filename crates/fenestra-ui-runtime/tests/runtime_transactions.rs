@@ -1,11 +1,11 @@
 mod support;
 
 use fenestra_ui_ir::prototype::{PropertyValue, TemplateNodeId};
-use fenestra_ui_runtime::prototype::{MutationRecordKind, TransactionErrorKind, UiRuntime};
+use fenestra_ui_runtime::prototype::{MutationRecordView, TransactionErrorKind, UiRuntime};
 
 use support::{
     EMPTY_LIST, ITEM, ITEM_BODY, KEY, LIST, NESTED_BODY, NESTED_KEY, NESTED_LIST, PANEL, ROOT,
-    STATIC_CHILD, VALUE, VISIBLE, WIDTH, capacity, construction, layout,
+    SECOND_KEY, STATIC_CHILD, VALUE, VISIBLE, WIDTH, capacity, construction, layout,
 };
 
 #[test]
@@ -15,9 +15,9 @@ fn initialization_materializes_the_validated_construction() {
     let root = committed.root();
 
     assert_eq!(committed.generation().get(), 0);
-    assert_eq!(committed.node_count(), 4);
-    assert_eq!(committed.fragment_count(), 3);
-    assert_eq!(committed.property_slot_count(), 6);
+    assert_eq!(committed.node_count(), 6);
+    assert_eq!(committed.fragment_count(), 4);
+    assert_eq!(committed.property_slot_count(), 8);
     assert_eq!(committed.template(root), Some(ROOT));
     assert_eq!(committed.component(root), Some(PANEL));
     assert_eq!(
@@ -44,7 +44,10 @@ fn initialization_materializes_the_validated_construction() {
         .expect("empty list should still own a fragment");
     assert_eq!(
         committed.keyed_members(list).unwrap().collect::<Vec<_>>(),
-        vec![(KEY, committed.children(root).unwrap()[1])]
+        vec![
+            (KEY, committed.children(root).unwrap()[1]),
+            (SECOND_KEY, committed.children(root).unwrap()[2]),
+        ]
     );
     assert_eq!(committed.keyed_members(empty).unwrap().count(), 0);
 
@@ -65,6 +68,16 @@ fn initialization_materializes_the_validated_construction() {
         .expect("nested key should resolve");
     assert_eq!(committed.template(nested_member), Some(NESTED_BODY));
     assert_eq!(committed.children(member), Some(&[nested_member][..]));
+
+    let second_member = committed
+        .keyed_member(list, SECOND_KEY)
+        .expect("second key should resolve");
+    let second_nested = committed
+        .fragment(second_member, NESTED_LIST)
+        .expect("each repeated node should own a distinct nested fragment");
+    assert_ne!(member, second_member);
+    assert_eq!(committed.template(second_member), Some(ITEM_BODY));
+    assert_ne!(nested, second_nested);
 }
 
 #[test]
@@ -86,13 +99,15 @@ fn direct_update_publishes_one_immutable_generation() {
     let after = runtime.committed();
 
     assert_eq!(receipt.generation().get(), 1);
-    assert_eq!(receipt.mutations().len(), 1);
-    let mutation = &receipt.mutations()[0];
-    assert_eq!(mutation.kind(), MutationRecordKind::PropertyChanged);
-    assert_eq!(mutation.node(), Some(root));
-    assert_eq!(mutation.property(), Some(WIDTH));
-    assert_eq!(mutation.old_value(), Some(&PropertyValue::ScalarI32(120)));
-    assert_eq!(mutation.new_value(), Some(&PropertyValue::ScalarI32(240)));
+    let mut mutations = receipt.mutations();
+    assert_eq!(mutations.len(), 1);
+    let Some(MutationRecordView::PropertyChanged(mutation)) = mutations.next() else {
+        panic!("direct update should emit one property change");
+    };
+    assert_eq!(mutation.node(), root);
+    assert_eq!(mutation.property(), WIDTH);
+    assert_eq!(mutation.old_value(), &PropertyValue::ScalarI32(120));
+    assert_eq!(mutation.new_value(), &PropertyValue::ScalarI32(240));
     assert_eq!(receipt.invalidation(), layout());
     assert_eq!(after.generation().get(), 1);
     assert_eq!(after.children(root), Some(children.as_slice()));

@@ -27,6 +27,7 @@ pub const EMPTY_LIST: StructuralRegionId = StructuralRegionId::new(1);
 pub const NESTED_LIST: StructuralRegionId = StructuralRegionId::new(2);
 
 pub const KEY: u64 = 7;
+pub const SECOND_KEY: u64 = 8;
 pub const NESTED_KEY: u64 = 70;
 
 pub fn layout() -> InvalidationSet {
@@ -142,7 +143,10 @@ pub fn construction() -> ValidatedConstruction {
                 LIST,
                 ROOT,
                 ITEM_BODY,
-                vec![InitialKey::new(KEY, synthetic)],
+                vec![
+                    InitialKey::new(KEY, synthetic),
+                    InitialKey::new(SECOND_KEY, synthetic),
+                ],
                 structure_and_layout(),
                 synthetic,
             ),
