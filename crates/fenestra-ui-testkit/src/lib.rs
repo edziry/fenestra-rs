@@ -51,8 +51,10 @@ pub mod prototype {
         ReplayReportV1, replay_case_v1, replay_case_with_fault_v1, replay_case_with_trace_v1,
     };
     pub use crate::scheduler::{
+        FakeCallbackDepthV1, FakeCallbackMutationV1, FakeCallbackReportV1, FakeCallbackScriptV1,
         FakeClockDomainV1, FakeClockErrorKindV1, FakeClockErrorV1, FakeClockV1,
-        FakeControlDeliveryV1, FakeRendererCapacityV1, FakeRendererErrorKindV1,
+        FakeControlDeliveryV1, FakeFrameReadyDeliveryV1, FakePlatformErrorKindV1,
+        FakePlatformErrorV1, FakePlatformV1, FakeRendererCapacityV1, FakeRendererErrorKindV1,
         FakeRendererErrorV1, FakeRendererModeV1, FakeRendererOfferOutcomeV1, FakeRendererStatsV1,
         FakeRendererV1, SyntheticResourceIdV1, SyntheticResourceUseV1,
     };
