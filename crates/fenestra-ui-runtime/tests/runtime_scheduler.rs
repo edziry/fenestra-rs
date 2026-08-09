@@ -6,7 +6,7 @@ use fenestra_ui_runtime::prototype::{
     SchedulerTick, UiRuntime, UiScheduler,
 };
 
-use support::{WIDTH, capacity, construction};
+use support::{WIDTH, capacity, construction, layout};
 
 fn scheduler() -> UiScheduler {
     let runtime = UiRuntime::new(construction(), capacity()).expect("runtime should initialize");
@@ -40,6 +40,25 @@ fn construction_reserves_visual_and_retained_generation_capacity() {
         assert_eq!(
             error.kind(),
             SchedulerErrorKind::CapacityTooSmall(SchedulerLane::Visual)
+        );
+    }
+
+    for controls in [QueueCapacity::new(0, 32, 8), QueueCapacity::new(1, 31, 8)] {
+        let runtime =
+            UiRuntime::new(construction(), capacity()).expect("runtime should initialize");
+        let capacity = SchedulerCapacity::new(
+            QueueCapacity::new(1, 80, 8),
+            controls,
+            QueueCapacity::new(1, 40, 8),
+            QueueCapacity::new(2, 80, 8),
+        );
+        let error = UiScheduler::new(runtime, capacity)
+            .err()
+            .expect("shutdown reserve should be validated at construction");
+
+        assert_eq!(
+            error.kind(),
+            SchedulerErrorKind::CapacityTooSmall(SchedulerLane::Controls)
         );
     }
 
@@ -116,6 +135,8 @@ fn commits_before_frame_ready_keep_one_request_for_the_latest_generation() {
 
         assert!(!summary.is_empty());
         assert_eq!(summary.generation().get(), generation);
+        assert_eq!(summary.mutation_count(), 1);
+        assert_eq!(summary.invalidation(), layout());
 
         if generation == 1 {
             assert!(matches!(
