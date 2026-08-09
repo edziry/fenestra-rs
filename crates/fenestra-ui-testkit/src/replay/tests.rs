@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use fenestra_ui_ir::prototype::{InvalidationClass, InvalidationSet, StructuralRegionId};
 use fenestra_ui_runtime::prototype::UiRuntime;
 
@@ -10,7 +12,10 @@ use crate::observe::observe_snapshot_indexed_v1;
 use crate::resolve::ResolvedBaseV1;
 use crate::semantic::NodePathV1;
 
-use super::commit::{CommitShapeV1, RejectionShapeV1, verify_commit_shape, verify_rejection_shape};
+use super::commit::{
+    CommitShapeV1, RejectionShapeV1, observe_after_verified_commit_v1, verify_commit_shape,
+    verify_rejection_shape,
+};
 use super::replay_case_v1;
 
 #[test]
@@ -162,6 +167,23 @@ fn commit_shape_rejects_incoherent_publication_observations() {
         assert_eq!(error.transaction(), None);
         assert_eq!(error.operation(), None);
     }
+}
+
+#[test]
+fn invalid_commit_shape_precedes_lazy_post_commit_observation() {
+    let calls = Cell::new(0);
+    let invalid = CommitShapeV1::new(true, false, 4, 4, 4, 0, InvalidationSet::NONE);
+
+    let error = observe_after_verified_commit_v1(invalid, || -> Result<(), HarnessError> {
+        calls.set(calls.get() + 1);
+        Err(HarnessError::new(HarnessErrorKind::StateMismatch))
+    })
+    .expect_err("invalid shape must win before observation");
+
+    assert_eq!(error.kind(), HarnessErrorKind::TraceMismatch);
+    assert_eq!(calls.get(), 0);
+    assert_eq!(error.transaction(), None);
+    assert_eq!(error.operation(), None);
 }
 
 #[test]
