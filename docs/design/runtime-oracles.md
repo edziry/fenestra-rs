@@ -188,11 +188,14 @@ An independent iterative observer walks `CommittedRuntimeSnapshot` from its
 root using public snapshot queries and the expected construction factories. It
 checks root parentage, template and component resolution, all properties,
 authored child segmentation, fragment descriptors, key order, direct
-parentage, and duplicate visitation. Visited totals must equal the snapshot's
-node, fragment, and property-slot counts so unreachable extras cannot pass.
-The first unequal normalized field produces a structured semantic fingerprint.
-Adjacent empty regions are checked as distinct public fragment descriptors, but
-the oracle makes no claim about their unobservable private child-group layout.
+parentage, and global reported counts. Traversal is bounded by expected
+semantic paths rather than unique physical handles: a repeated handle under
+two distinct paths is retained for the identity ledger, while duplicate
+semantic paths remain invalid. Semantic totals must equal the snapshot's node,
+fragment, and property-slot counts so unreachable extras cannot pass. The first
+unequal normalized field produces a structured semantic fingerprint. Adjacent
+empty regions are checked as distinct public fragment descriptors, but the
+oracle makes no claim about their unobservable private child-group layout.
 
 ## Transient identity ledger
 
@@ -243,8 +246,9 @@ Replay starts a fresh fixture runtime and desired state. For every transaction:
    desired-state clone advances and enforces the transaction target rules;
 3. stage the corresponding operations in one `UiTransaction`;
 4. commit once and record scalar observations;
-5. rebuild and compare the complete normalized state;
-6. check identity lifecycle, then release snapshot and receipt handles.
+5. validate receipt, allocation, mutation, invalidation, and generation shape;
+6. rebuild and compare the complete normalized state;
+7. check identity lifecycle, then release snapshot and receipt handles.
 
 The desired clone is published only after the candidate commit succeeds. A
 generated candidate rejection is a harness failure, not an accepted alternate
@@ -294,9 +298,9 @@ no runtime handle or free-form payload.
 
 Priority is: envelope and config, harness limits, fixture validation and
 initialization, pre-step comparison, authored semantic operation validation,
-candidate stage and commit, normalized state comparison, identity comparison,
-then trace capacity. Traversals use authored order; the first mismatch in
-normalized schema order wins.
+candidate stage and commit including commit-shape validation, normalized state
+comparison, identity comparison, then trace capacity. Traversals use authored
+order; the first mismatch in normalized schema order wins.
 
 ## Required executable evidence
 
