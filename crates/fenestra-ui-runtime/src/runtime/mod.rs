@@ -27,8 +27,8 @@ pub use headless::{
     HeadlessSemanticAction, HeadlessSemanticRole, HeadlessSemanticView, HeadlessSurface,
 };
 pub use mutation::{
-    KeyInsertView, KeyMoveView, KeyRemoveView, ManifestEntry, ManifestIter, MutationIter,
-    MutationRecordView, PropertyChangeView,
+    HeadlessSurfaceChangeView, KeyInsertView, KeyMoveView, KeyRemoveView, ManifestEntry,
+    ManifestIter, MutationIter, MutationRecordView, PropertyChangeView,
 };
 pub use scheduler::{
     CallbackFinish, CallbackScope, CompletionWatermark, ControlAdmission, ControlSequence, FrameId,

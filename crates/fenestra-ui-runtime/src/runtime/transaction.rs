@@ -16,7 +16,9 @@ use super::error::{
     TransactionErrorKind,
 };
 use super::fragment::FragmentId;
-use super::headless::{HeadlessProjectionSpec, HeadlessRuntimeConfig, HeadlessSurface};
+use super::headless::{
+    HeadlessProjectionErrorKind, HeadlessProjectionSpec, HeadlessRuntimeConfig, HeadlessSurface,
+};
 use super::mutation::{MutationIter, MutationRecord};
 use super::state::{RuntimeGeneration, RuntimeState};
 use super::view::CommittedRuntimeSnapshot;
@@ -46,6 +48,9 @@ pub(super) enum Operation {
     RemoveKeyed {
         fragment: FragmentId,
         key: u64,
+    },
+    ResizeHeadless {
+        surface: HeadlessSurface,
     },
 }
 
@@ -123,6 +128,11 @@ impl UiTransaction {
     /// Stages retirement of one keyed member subtree.
     pub fn remove_keyed(&mut self, fragment: FragmentId, key: u64) -> Result<(), TransactionError> {
         self.stage(Operation::RemoveKeyed { fragment, key })
+    }
+
+    /// Stages one provisional headless surface extent change.
+    pub fn resize_headless(&mut self, surface: HeadlessSurface) -> Result<(), TransactionError> {
+        self.stage(Operation::ResizeHeadless { surface })
     }
 
     fn stage(&mut self, operation: Operation) -> Result<(), TransactionError> {
@@ -253,12 +263,20 @@ impl UiRuntime {
         }
 
         if let Some(headless) = &self.headless {
+            let surface = applied.candidate_surface().ok_or_else(|| {
+                TransactionError::new(TransactionErrorKind::InvariantViolation, None)
+            })?;
             draft
-                .rebuild_headless_projection(headless)
+                .rebuild_headless_projection(headless, surface)
                 .map_err(|failure| {
-                    let operation_index = failure
-                        .cause()
-                        .and_then(|(node, property)| applied.operation_index(node, property));
+                    let operation_index = match failure.kind() {
+                        HeadlessProjectionErrorKind::InvalidSurface => {
+                            applied.surface_operation_index()
+                        }
+                        _ => failure
+                            .cause()
+                            .and_then(|(node, property)| applied.operation_index(node, property)),
+                    };
                     TransactionError::new(
                         TransactionErrorKind::Headless(failure.kind()),
                         operation_index,

@@ -85,6 +85,8 @@ pub enum TransactionErrorKind {
     CapacityExceeded(CapacityKind),
     /// Provisional headless projection work failed.
     Headless(HeadlessProjectionErrorKind),
+    /// A headless-only operation targeted an ordinary runtime.
+    HeadlessUnavailable,
     /// The transaction no longer targets the exact committed base.
     StaleBase,
     /// A node identity is absent, foreign, or stale.

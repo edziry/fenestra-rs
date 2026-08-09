@@ -41,6 +41,7 @@ impl RuntimeState {
         config: &HeadlessRuntimeConfig,
         surface: HeadlessSurface,
     ) -> Result<HeadlessProjectionState, HeadlessProjectionFailure> {
+        surface.validate().map_err(HeadlessProjectionFailure::new)?;
         config
             .preflight_fixed_records(Some(self.tree.len()))
             .map_err(HeadlessProjectionFailure::new)?;
@@ -61,10 +62,15 @@ impl RuntimeState {
     pub(crate) fn rebuild_headless_projection(
         &mut self,
         config: &HeadlessRuntimeConfig,
+        surface: HeadlessSurface,
     ) -> Result<(), HeadlessProjectionFailure> {
-        let surface = self.headless.as_ref().ok_or_else(invariant)?.surface;
-        self.headless = Some(self.build_headless_projection(config, surface)?);
+        let projection = self.build_headless_projection(config, surface)?;
+        self.headless = Some(projection);
         Ok(())
+    }
+
+    pub(crate) fn headless_surface(&self) -> Option<HeadlessSurface> {
+        self.headless.as_ref().map(|projection| projection.surface)
     }
 
     fn scan_negative_geometry(

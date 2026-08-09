@@ -227,6 +227,13 @@ impl HeadlessSurface {
     pub const fn height(self) -> i32 {
         self.height
     }
+
+    pub(super) fn validate(self) -> Result<(), HeadlessProjectionErrorKind> {
+        if self.width < 0 || self.height < 0 {
+            return Err(HeadlessProjectionErrorKind::InvalidSurface);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -332,9 +339,7 @@ fn validate_specification(
     if target.under_region || semantic.next().is_some() {
         return Err(HeadlessProjectionErrorKind::InvalidSemanticTemplate);
     }
-    if surface.width() < 0 || surface.height() < 0 {
-        return Err(HeadlessProjectionErrorKind::InvalidSurface);
-    }
+    surface.validate()?;
     Ok(())
 }
 

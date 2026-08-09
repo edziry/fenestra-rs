@@ -27,6 +27,7 @@ const fn map_kind(kind: TransactionErrorKind) -> CandidateRejectionV1 {
     match kind {
         TransactionErrorKind::CapacityExceeded(capacity) => map_capacity(capacity),
         TransactionErrorKind::Headless(_) => CandidateRejectionV1::InvariantViolation,
+        TransactionErrorKind::HeadlessUnavailable => CandidateRejectionV1::InvariantViolation,
         TransactionErrorKind::StaleBase => CandidateRejectionV1::StaleBase,
         TransactionErrorKind::MissingNode => CandidateRejectionV1::MissingNode,
         TransactionErrorKind::MissingFragment => CandidateRejectionV1::MissingFragment,
