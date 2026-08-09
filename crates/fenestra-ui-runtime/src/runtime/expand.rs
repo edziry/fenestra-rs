@@ -11,15 +11,61 @@ use super::state::{ChildGroup, PropertySlot, RuntimeNode, RuntimeState};
 
 #[derive(Clone, Copy)]
 pub(crate) struct FactoryFootprint {
-    nodes: usize,
-    fragments: usize,
-    property_slots: usize,
+    nodes: MeasuredCount,
+    fragments: MeasuredCount,
+    property_slots: MeasuredCount,
+}
+
+#[derive(Clone, Copy, Default)]
+struct MeasuredCount {
+    value: usize,
+    overflowed: bool,
+}
+
+impl MeasuredCount {
+    fn from_value(value: usize) -> Self {
+        Self {
+            value,
+            overflowed: false,
+        }
+    }
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            value: self.value.saturating_add(other.value),
+            overflowed: self.overflowed
+                || other.overflowed
+                || self.value.checked_add(other.value).is_none(),
+        }
+    }
+
+    fn multiply(self, factor: usize) -> Self {
+        if self.value == 0 || factor == 0 {
+            return Self::default();
+        }
+        Self {
+            value: self.value.saturating_mul(factor),
+            overflowed: self.overflowed || self.value.checked_mul(factor).is_none(),
+        }
+    }
+
+    fn exceeds(self, current: usize, limit: usize) -> bool {
+        self.overflowed
+            || current
+                .checked_add(self.value)
+                .is_none_or(|total| total > limit)
+    }
 }
 
 impl FactoryFootprint {
+    fn structural_count(self) -> MeasuredCount {
+        self.nodes.add(self.fragments)
+    }
+
     pub(crate) fn structural(self) -> Result<usize, StateEditError> {
-        self.nodes
-            .checked_add(self.fragments)
+        let measured = self.structural_count();
+        (!measured.overflowed)
+            .then_some(measured.value)
             .ok_or(StateEditError::Capacity(CapacityKind::StructuralChanges))
     }
 }
@@ -39,30 +85,17 @@ enum PopulateTask<'a> {
 }
 
 impl RuntimeState {
-    pub(crate) fn factory_footprint(
-        root: TemplateFactory<'_>,
-    ) -> Result<FactoryFootprint, StateEditError> {
+    pub(crate) fn factory_footprint(root: TemplateFactory<'_>) -> FactoryFootprint {
         let mut footprint = FactoryFootprint {
-            nodes: 0,
-            fragments: 0,
-            property_slots: 0,
+            nodes: MeasuredCount::default(),
+            fragments: MeasuredCount::default(),
+            property_slots: MeasuredCount::default(),
         };
-        let mut pending = vec![(root, 1usize)];
+        let mut pending = vec![(root, MeasuredCount::from_value(1))];
         while let Some((template, multiplicity)) = pending.pop() {
-            footprint.nodes = footprint
-                .nodes
-                .checked_add(multiplicity)
-                .ok_or(StateEditError::Capacity(CapacityKind::LiveNodes))?;
-            let property_slots = template
-                .component()
-                .properties()
-                .count()
-                .checked_mul(multiplicity)
-                .ok_or(StateEditError::Capacity(CapacityKind::LivePropertySlots))?;
-            footprint.property_slots = footprint
-                .property_slots
-                .checked_add(property_slots)
-                .ok_or(StateEditError::Capacity(CapacityKind::LivePropertySlots))?;
+            footprint.nodes = footprint.nodes.add(multiplicity);
+            let property_slots = multiplicity.multiply(template.component().properties().count());
+            footprint.property_slots = footprint.property_slots.add(property_slots);
             let children = template.children().collect::<Vec<_>>();
             for child in children.into_iter().rev() {
                 match child {
@@ -70,22 +103,17 @@ impl RuntimeState {
                         pending.push((template, multiplicity));
                     }
                     ChildFactory::Region { region, .. } => {
-                        footprint.fragments = footprint
-                            .fragments
-                            .checked_add(multiplicity)
-                            .ok_or(StateEditError::Capacity(CapacityKind::LiveFragments))?;
+                        footprint.fragments = footprint.fragments.add(multiplicity);
                         let key_count = region.initial_keys().count();
                         if key_count != 0 {
-                            let repeated = multiplicity
-                                .checked_mul(key_count)
-                                .ok_or(StateEditError::Capacity(CapacityKind::LiveNodes))?;
+                            let repeated = multiplicity.multiply(key_count);
                             pending.push((region.repeat_body(), repeated));
                         }
                     }
                 }
             }
         }
-        Ok(footprint)
+        footprint
     }
 
     pub(crate) fn preflight_initial(
@@ -102,7 +130,11 @@ impl RuntimeState {
         capacity: RuntimeCapacity,
         structural: &mut StructuralTracker,
     ) -> Result<(), StateEditError> {
-        structural.reserve(footprint.structural()?)?;
+        let created = footprint.structural_count();
+        if created.overflowed || created.value > structural.remaining() {
+            return Err(StateEditError::Capacity(CapacityKind::StructuralChanges));
+        }
+        structural.reserve(created.value)?;
         self.check_live_footprint(footprint, capacity)
     }
 
@@ -111,27 +143,22 @@ impl RuntimeState {
         footprint: FactoryFootprint,
         capacity: RuntimeCapacity,
     ) -> Result<(), StateEditError> {
-        let nodes = self
-            .tree
-            .len()
-            .checked_add(footprint.nodes)
-            .ok_or(StateEditError::Capacity(CapacityKind::LiveNodes))?;
-        if nodes > capacity.live_nodes() {
+        if footprint
+            .nodes
+            .exceeds(self.tree.len(), capacity.live_nodes())
+        {
             return Err(StateEditError::Capacity(CapacityKind::LiveNodes));
         }
-        let fragments = self
+        if footprint
             .fragments
-            .len()
-            .checked_add(footprint.fragments)
-            .ok_or(StateEditError::Capacity(CapacityKind::LiveFragments))?;
-        if fragments > capacity.live_fragments() {
+            .exceeds(self.fragments.len(), capacity.live_fragments())
+        {
             return Err(StateEditError::Capacity(CapacityKind::LiveFragments));
         }
-        let slots = self
-            .property_slot_count
-            .checked_add(footprint.property_slots)
-            .ok_or(StateEditError::Capacity(CapacityKind::LivePropertySlots))?;
-        if slots > capacity.live_property_slots() {
+        if footprint
+            .property_slots
+            .exceeds(self.property_slot_count, capacity.live_property_slots())
+        {
             return Err(StateEditError::Capacity(CapacityKind::LivePropertySlots));
         }
         Ok(())

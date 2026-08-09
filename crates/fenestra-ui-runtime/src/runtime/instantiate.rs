@@ -20,7 +20,7 @@ impl RuntimeState {
             property_slot_count: 0,
         };
         let root_factory = construction.root_factory();
-        let footprint = Self::factory_footprint(root_factory).map_err(Self::initial_error)?;
+        let footprint = Self::factory_footprint(root_factory);
         state
             .preflight_initial(footprint, capacity)
             .map_err(Self::initial_error)?;
