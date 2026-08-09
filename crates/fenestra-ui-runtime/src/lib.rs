@@ -14,14 +14,14 @@ mod runtime;
 pub mod prototype {
     pub use crate::logical_tree::{LogicalTree, NodeId, TreeError, TreeInvariantError};
     pub use crate::runtime::{
-        CapacityKind, CommitReceipt, CommittedRuntimeSnapshot, CompletionWatermark, FragmentId,
-        FrameId, FrameWork, KeyInsertView, KeyMoveView, KeyRemoveView, KeyedMemberIter,
-        ManifestEntry, ManifestIter, MutationIter, MutationRecordView, PropertyChangeView,
-        QueueCapacity, QueueStats, RendererEpoch, RuntimeCapacity, RuntimeGeneration,
-        RuntimeInitializationError, RuntimeInitializationErrorKind, ScheduledCommit,
-        SchedulerAction, SchedulerCapacity, SchedulerError, SchedulerErrorKind, SchedulerInput,
-        SchedulerInputResult, SchedulerLane, SchedulerState, SchedulerStats, SchedulerTick,
-        SubmissionId, TransactionError, TransactionErrorKind, UiRuntime, UiScheduler,
-        UiTransaction, VisualCancelResult,
+        CallbackFinish, CallbackScope, CapacityKind, CommitReceipt, CommittedRuntimeSnapshot,
+        CompletionWatermark, FragmentId, FrameId, FrameWork, KeyInsertView, KeyMoveView,
+        KeyRemoveView, KeyedMemberIter, ManifestEntry, ManifestIter, MutationIter,
+        MutationRecordView, NestedCallbackScope, PropertyChangeView, QueueCapacity, QueueStats,
+        RendererEpoch, RuntimeCapacity, RuntimeGeneration, RuntimeInitializationError,
+        RuntimeInitializationErrorKind, ScheduledCommit, SchedulerAction, SchedulerCapacity,
+        SchedulerError, SchedulerErrorKind, SchedulerInput, SchedulerInputResult, SchedulerLane,
+        SchedulerState, SchedulerStats, SchedulerTick, SubmissionId, TransactionError,
+        TransactionErrorKind, UiRuntime, UiScheduler, UiTransaction, VisualCancelResult,
     };
 }

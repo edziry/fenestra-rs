@@ -1,4 +1,6 @@
+mod callback;
 mod frame;
+mod residence;
 mod stats;
 mod submission;
 mod types;
@@ -10,6 +12,8 @@ use fenestra_ui_ir::prototype::InvalidationSet;
 use super::transaction::{UiRuntime, UiTransaction};
 use super::view::CommittedRuntimeSnapshot;
 
+pub use callback::{CallbackFinish, CallbackScope, NestedCallbackScope};
+use callback::{DeferredTransaction, ShutdownLatch};
 pub use frame::{
     CompletionWatermark, FrameId, FrameWork, RendererEpoch, SchedulerInput, SchedulerInputResult,
     SubmissionId,
@@ -26,6 +30,8 @@ pub use types::{
 pub struct UiScheduler {
     runtime: UiRuntime,
     capacity: SchedulerCapacity,
+    deferred: Option<DeferredTransaction>,
+    shutdown: Option<ShutdownLatch>,
     visual: Option<VisualState>,
     in_flight: VecDeque<SubmittedFrame>,
     in_flight_bytes: usize,
@@ -46,6 +52,8 @@ impl UiScheduler {
         Ok(Self {
             runtime,
             capacity,
+            deferred: None,
+            shutdown: None,
             visual: None,
             in_flight: VecDeque::new(),
             in_flight_bytes: 0,
@@ -91,13 +99,24 @@ impl UiScheduler {
         tick: SchedulerTick,
     ) -> Result<ScheduledCommit, SchedulerError> {
         self.begin_regular_turn(tick)?;
-        if matches!(self.visual, Some(VisualState::OfferAwaitingDisposition(_))) {
+        if self.state != SchedulerState::Running
+            || self.deferred.is_some()
+            || self.offer_is_pending()
+        {
             return Err(SchedulerError::new(
                 SchedulerErrorKind::ControlPending,
                 None,
             ));
         }
 
+        self.commit_ready(transaction, tick)
+    }
+
+    fn commit_ready(
+        &mut self,
+        transaction: UiTransaction,
+        tick: SchedulerTick,
+    ) -> Result<ScheduledCommit, SchedulerError> {
         let receipt = self.runtime.commit(transaction).map_err(|error| {
             SchedulerError::new(
                 SchedulerErrorKind::Transaction(error.kind()),
@@ -124,6 +143,15 @@ impl UiScheduler {
         tick: SchedulerTick,
     ) -> Result<Option<SchedulerAction>, SchedulerError> {
         self.begin_regular_turn(tick)?;
+        if self.state != SchedulerState::Running {
+            return Err(SchedulerError::new(
+                SchedulerErrorKind::ControlPending,
+                None,
+            ));
+        }
+        if let Some(deferred) = self.deferred.take() {
+            self.commit_ready(deferred.transaction, tick)?;
+        }
         if let Some(VisualState::RequestOutstanding { action_pending, .. }) = self.visual.as_mut()
             && *action_pending
         {
@@ -156,6 +184,12 @@ impl UiScheduler {
         if pressure.is_some() && !matches!(input, SchedulerInput::Complete(_)) {
             return Err(self.residence_error());
         }
+        if self.state != SchedulerState::Running && !matches!(input, SchedulerInput::Complete(_)) {
+            return Err(SchedulerError::new(
+                SchedulerErrorKind::ControlPending,
+                None,
+            ));
+        }
         match input {
             SchedulerInput::FrameReady => self.frame_ready(),
             SchedulerInput::AcceptFrame(frame) => self.accept_frame(frame, tick),
@@ -181,12 +215,32 @@ impl UiScheduler {
     /// Returns bounded lane accounting without retaining another snapshot.
     #[must_use]
     pub fn stats(&self) -> SchedulerStats {
+        let deferred = self
+            .deferred
+            .as_ref()
+            .map_or_else(QueueStats::empty, |work| {
+                QueueStats::occupied_bytes(
+                    work.accepted_tick,
+                    work.accepted_tick,
+                    work.accounted_bytes,
+                )
+            });
+        let controls = self
+            .shutdown
+            .as_ref()
+            .map_or_else(QueueStats::empty, |control| {
+                QueueStats::occupied_bytes(
+                    control.accepted_tick,
+                    control.accepted_tick,
+                    CONTROL_ENVELOPE_BYTES,
+                )
+            });
         let visual = self
             .visual
             .as_ref()
             .map_or_else(QueueStats::empty, |state| {
                 let (earliest, latest) = state.ticks();
-                QueueStats::occupied(earliest, latest)
+                QueueStats::occupied_bytes(earliest, latest, VISUAL_ENVELOPE_BYTES)
             });
         let in_flight = match (self.in_flight.front(), self.in_flight.back()) {
             (Some(first), Some(last)) => QueueStats::counted(
@@ -197,7 +251,7 @@ impl UiScheduler {
             ),
             _ => QueueStats::empty(),
         };
-        SchedulerStats::new(visual, in_flight)
+        SchedulerStats::new(deferred, controls, visual, in_flight)
     }
 
     fn coalesce_visual(
@@ -226,74 +280,9 @@ impl UiScheduler {
         }
     }
 
-    fn observe_tick(&mut self, tick: SchedulerTick) -> Result<(), SchedulerError> {
-        if self.last_tick.is_some_and(|last| tick < last) {
-            return Err(SchedulerError::new(
-                SchedulerErrorKind::TickRegression,
-                None,
-            ));
-        }
-        self.last_tick = Some(tick);
-        Ok(())
+    pub(super) fn offer_is_pending(&self) -> bool {
+        matches!(self.visual, Some(VisualState::OfferAwaitingDisposition(_)))
     }
-
-    fn begin_regular_turn(&mut self, tick: SchedulerTick) -> Result<(), SchedulerError> {
-        self.observe_tick(tick)?;
-        if self.observe_residence(tick)?.is_some() {
-            return Err(self.residence_error());
-        }
-        Ok(())
-    }
-
-    fn observe_residence(
-        &mut self,
-        tick: SchedulerTick,
-    ) -> Result<Option<SchedulerLane>, SchedulerError> {
-        if self.terminal_pressure.is_some() {
-            return Ok(self.terminal_pressure);
-        }
-        let visual_crossed = match self.visual.as_ref() {
-            Some(state) => {
-                let (earliest, _) = state.ticks();
-                residence_crossed(tick, earliest, self.capacity.visual())?
-            }
-            None => false,
-        };
-        let in_flight_crossed = match self.in_flight.front() {
-            Some(frame) => residence_crossed(tick, frame.accepted_tick, self.capacity.in_flight())?,
-            None => false,
-        };
-        self.terminal_pressure = if visual_crossed {
-            Some(SchedulerLane::Visual)
-        } else if in_flight_crossed {
-            Some(SchedulerLane::InFlight)
-        } else {
-            None
-        };
-        if self.terminal_pressure.is_some() {
-            self.state = SchedulerState::Faulted;
-        }
-        Ok(self.terminal_pressure)
-    }
-
-    fn residence_error(&self) -> SchedulerError {
-        match self.terminal_pressure {
-            Some(lane) => SchedulerError::new(SchedulerErrorKind::ResidenceExceeded(lane), None),
-            None => SchedulerError::new(SchedulerErrorKind::ArithmeticExhausted, None),
-        }
-    }
-}
-
-fn residence_crossed(
-    tick: SchedulerTick,
-    earliest: SchedulerTick,
-    capacity: QueueCapacity,
-) -> Result<bool, SchedulerError> {
-    let age = tick
-        .get()
-        .checked_sub(earliest.get())
-        .ok_or_else(|| SchedulerError::new(SchedulerErrorKind::ArithmeticExhausted, None))?;
-    Ok(age > capacity.residence_ticks())
 }
 
 fn validate_capacity(

@@ -56,6 +56,10 @@ pub struct UiTransaction {
 }
 
 impl UiTransaction {
+    pub(super) fn operation_count(&self) -> usize {
+        self.operations.len()
+    }
+
     /// Stages one typed direct property update.
     pub fn set_property(
         &mut self,

@@ -169,6 +169,8 @@ pub enum SchedulerErrorKind {
     FrameIdMismatch,
     /// An unresolved renderer offer blocks another state publication.
     ControlPending,
+    /// One bounded lane cannot accept the complete typed record.
+    CapacityExceeded(SchedulerLane),
     /// A checked scheduler identifier or accounting operation overflowed.
     ArithmeticExhausted,
     /// One bounded lane crossed its inclusive residence deadline.

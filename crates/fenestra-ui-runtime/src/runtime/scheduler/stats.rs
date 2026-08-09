@@ -1,4 +1,4 @@
-use super::types::{SchedulerTick, VISUAL_ENVELOPE_BYTES};
+use super::types::SchedulerTick;
 
 /// Current accounting for one scheduler lane.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,10 +19,14 @@ impl QueueStats {
         }
     }
 
-    pub(super) const fn occupied(earliest: SchedulerTick, latest: SchedulerTick) -> Self {
+    pub(super) const fn occupied_bytes(
+        earliest: SchedulerTick,
+        latest: SchedulerTick,
+        accounted_bytes: usize,
+    ) -> Self {
         Self {
             items: 1,
-            accounted_bytes: VISUAL_ENVELOPE_BYTES,
+            accounted_bytes,
             earliest_tick: Some(earliest),
             latest_tick: Some(latest),
         }
@@ -70,13 +74,37 @@ impl QueueStats {
 /// Bounded scheduler accounting observed after a transition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SchedulerStats {
+    deferred: QueueStats,
+    controls: QueueStats,
     visual: QueueStats,
     in_flight: QueueStats,
 }
 
 impl SchedulerStats {
-    pub(super) const fn new(visual: QueueStats, in_flight: QueueStats) -> Self {
-        Self { visual, in_flight }
+    pub(super) const fn new(
+        deferred: QueueStats,
+        controls: QueueStats,
+        visual: QueueStats,
+        in_flight: QueueStats,
+    ) -> Self {
+        Self {
+            deferred,
+            controls,
+            visual,
+            in_flight,
+        }
+    }
+
+    /// Returns deferred callback transaction accounting.
+    #[must_use]
+    pub const fn deferred(self) -> QueueStats {
+        self.deferred
+    }
+
+    /// Returns accepted non-droppable control accounting.
+    #[must_use]
+    pub const fn controls(self) -> QueueStats {
+        self.controls
     }
 
     /// Returns the replaceable visual lane accounting.
