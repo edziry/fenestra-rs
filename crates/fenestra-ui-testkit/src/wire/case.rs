@@ -8,11 +8,13 @@ use super::primitive::{parse_u32, property_value_shape};
 use super::scan::{ARTIFACT_BYTES_LIMIT, ScannedLine, scan_lines};
 
 mod encode;
+mod inspect;
 mod operation;
 #[cfg(test)]
 mod tests;
 
 pub use encode::encode_case_v1;
+pub(super) use inspect::{CaseInspectionV1, inspect_case_records_v1};
 use operation::parse_operation;
 
 pub(super) const CASE_BYTES_LIMIT: usize = 131_072;
@@ -114,81 +116,91 @@ fn classify_records<'source>(
 ) -> Result<Vec<RawRecord<'source>>, ArtifactDecodeError> {
     let mut records = Vec::with_capacity(lines.len());
     for line in lines {
-        let fields: Vec<_> = line.text.split('|').collect();
-        let record = match fields.as_slice() {
-            ["tx", id, operation_count] => RawRecord::Transaction {
-                line: line.number,
-                id,
-                operation_count,
-            },
-            ["op", id, "set", node, property, value] => {
-                property_value_shape(value, line.number)?;
-                RawRecord::Operation {
-                    line: line.number,
-                    id,
-                    operation: RawOperation::Set(node, property, value),
-                }
-            }
-            ["op", id, "insert", fragment, key, index] => RawRecord::Operation {
-                line: line.number,
-                id,
-                operation: RawOperation::Insert(fragment, key, index),
-            },
-            ["op", id, "move", fragment, key, index] => RawRecord::Operation {
-                line: line.number,
-                id,
-                operation: RawOperation::Move(fragment, key, index),
-            },
-            ["op", id, "update", fragment, key, property, value] => {
-                property_value_shape(value, line.number)?;
-                RawRecord::Operation {
-                    line: line.number,
-                    id,
-                    operation: RawOperation::Update(fragment, key, property, value),
-                }
-            }
-            ["op", id, "remove", fragment, key] => RawRecord::Operation {
-                line: line.number,
-                id,
-                operation: RawOperation::Remove(fragment, key),
-            },
-            _ => return Err(at(ArtifactDecodeErrorKind::MalformedRecord, line.number)),
-        };
-        records.push(record);
+        records.push(classify_record(line)?);
     }
     Ok(records)
+}
+
+fn classify_record<'source>(
+    line: &ScannedLine<'source>,
+) -> Result<RawRecord<'source>, ArtifactDecodeError> {
+    let fields: Vec<_> = line.text.split('|').collect();
+    let record = match fields.as_slice() {
+        ["tx", id, operation_count] => RawRecord::Transaction {
+            line: line.number,
+            id,
+            operation_count,
+        },
+        ["op", id, "set", node, property, value] => {
+            property_value_shape(value, line.number)?;
+            RawRecord::Operation {
+                line: line.number,
+                id,
+                operation: RawOperation::Set(node, property, value),
+            }
+        }
+        ["op", id, "insert", fragment, key, index] => RawRecord::Operation {
+            line: line.number,
+            id,
+            operation: RawOperation::Insert(fragment, key, index),
+        },
+        ["op", id, "move", fragment, key, index] => RawRecord::Operation {
+            line: line.number,
+            id,
+            operation: RawOperation::Move(fragment, key, index),
+        },
+        ["op", id, "update", fragment, key, property, value] => {
+            property_value_shape(value, line.number)?;
+            RawRecord::Operation {
+                line: line.number,
+                id,
+                operation: RawOperation::Update(fragment, key, property, value),
+            }
+        }
+        ["op", id, "remove", fragment, key] => RawRecord::Operation {
+            line: line.number,
+            id,
+            operation: RawOperation::Remove(fragment, key),
+        },
+        _ => return Err(at(ArtifactDecodeErrorKind::MalformedRecord, line.number)),
+    };
+    Ok(record)
 }
 
 fn parse_records(raw: &[RawRecord<'_>]) -> Result<Vec<ParsedRecord>, ArtifactDecodeError> {
     let mut records = Vec::with_capacity(raw.len());
     for record in raw {
-        records.push(match record {
-            RawRecord::Transaction {
-                line,
-                id,
-                operation_count,
-            } => ParsedRecord::Transaction {
-                line: *line,
-                id: parse_u32(id, *line)?,
-                operation_count: parse_u32(operation_count, *line)?,
-            },
-            RawRecord::Operation {
-                line,
-                id,
-                operation,
-            } => {
-                let id = parse_u32(id, *line)?;
-                let (operation, depth) = parse_operation(operation, *line)?;
-                ParsedRecord::Operation {
-                    line: *line,
-                    id,
-                    depth,
-                    operation,
-                }
-            }
-        });
+        records.push(parse_record(record)?);
     }
     Ok(records)
+}
+
+fn parse_record(record: &RawRecord<'_>) -> Result<ParsedRecord, ArtifactDecodeError> {
+    Ok(match record {
+        RawRecord::Transaction {
+            line,
+            id,
+            operation_count,
+        } => ParsedRecord::Transaction {
+            line: *line,
+            id: parse_u32(id, *line)?,
+            operation_count: parse_u32(operation_count, *line)?,
+        },
+        RawRecord::Operation {
+            line,
+            id,
+            operation,
+        } => {
+            let id = parse_u32(id, *line)?;
+            let (operation, depth) = parse_operation(operation, *line)?;
+            ParsedRecord::Operation {
+                line: *line,
+                id,
+                depth,
+                operation,
+            }
+        }
+    })
 }
 
 fn validate_decoded_limits(

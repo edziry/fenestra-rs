@@ -60,13 +60,13 @@ pub(super) fn parse_failure_v1(
     let transaction = TransactionIdV1::new(parse_u32(transaction, line.number)?);
     let operation = parse_optional_operation(operation, line.number)?;
     let kind = parse_kind(kind, line.number)?;
-    if operation.is_some() && kind != FailureFingerprintKindV1::CandidateRejected {
-        return Err(invalid_fingerprint(line.number));
-    }
     let location = parse_location(location, line.number)?;
     let field = parse_field(field, line.number)?;
     let expected = parse_summary(expected, line.number)?;
     let observed = parse_summary(observed, line.number)?;
+    if operation.is_some() && kind != FailureFingerprintKindV1::CandidateRejected {
+        return Err(invalid_fingerprint(line.number));
+    }
     let fingerprint = FailureFingerprintV1::from_parts(kind, location, field, expected, observed)
         .ok_or_else(|| invalid_fingerprint(line.number))?;
     Ok(ParsedFailureV1 {

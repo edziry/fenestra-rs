@@ -16,6 +16,7 @@ pub(super) fn decode_failure_artifact_v1(
     bytes: &[u8],
 ) -> Result<FailureArtifactV1, ArtifactDecodeError> {
     let envelope = super::scan_envelope_v1(bytes)?;
+    super::preflight::preflight_envelope_v1(&envelope)?;
     decode_envelope_v1(&envelope)
 }
 
@@ -97,7 +98,9 @@ fn decode_envelope_v1(
     ))
 }
 
-fn parse_fixture(line: &ScannedLine<'_>) -> Result<ArtifactFixtureMetadataV1, ArtifactDecodeError> {
+pub(super) fn parse_fixture(
+    line: &ScannedLine<'_>,
+) -> Result<ArtifactFixtureMetadataV1, ArtifactDecodeError> {
     let fields = line.text.split('|').collect::<Vec<_>>();
     let [
         "fixture",
@@ -120,7 +123,7 @@ fn parse_fixture(line: &ScannedLine<'_>) -> Result<ArtifactFixtureMetadataV1, Ar
     ))
 }
 
-fn parse_replay_config(
+pub(super) fn parse_replay_config(
     line: &ScannedLine<'_>,
 ) -> Result<ArtifactReplayConfigV1, ArtifactDecodeError> {
     let fields = line.text.split('|').collect::<Vec<_>>();
@@ -146,7 +149,7 @@ fn parse_replay_config(
     ]))
 }
 
-fn parse_generator_config(
+pub(super) fn parse_generator_config(
     line: &ScannedLine<'_>,
 ) -> Result<GeneratorConfigV1, ArtifactDecodeError> {
     let fields = line.text.split('|').collect::<Vec<_>>();
@@ -160,7 +163,7 @@ fn parse_generator_config(
     ))
 }
 
-fn parse_seed(line: &ScannedLine<'_>) -> Result<SeedV1, ArtifactDecodeError> {
+pub(super) fn parse_seed(line: &ScannedLine<'_>) -> Result<SeedV1, ArtifactDecodeError> {
     let fields = line.text.split('|').collect::<Vec<_>>();
     let ["seed", seed] = fields.as_slice() else {
         return Err(malformed(line.number));
@@ -196,7 +199,7 @@ fn parse_case(
     Ok(case)
 }
 
-fn parse_case_declaration(
+pub(super) fn parse_case_declaration(
     line: &ScannedLine<'_>,
 ) -> Result<CaseDeclarationV1, ArtifactDecodeError> {
     let fields = line.text.split('|').collect::<Vec<_>>();
@@ -211,7 +214,7 @@ fn parse_case_declaration(
     })
 }
 
-fn parse_fault(line: &ScannedLine<'_>) -> Result<TraceFaultV1, ArtifactDecodeError> {
+pub(super) fn parse_fault(line: &ScannedLine<'_>) -> Result<TraceFaultV1, ArtifactDecodeError> {
     let fields = line.text.split('|').collect::<Vec<_>>();
     let ["fault", "omit-move", target] = fields.as_slice() else {
         return Err(malformed(line.number));
@@ -221,7 +224,9 @@ fn parse_fault(line: &ScannedLine<'_>) -> Result<TraceFaultV1, ArtifactDecodeErr
     })
 }
 
-fn parse_reduction(line: &ScannedLine<'_>) -> Result<ArtifactReductionV1, ArtifactDecodeError> {
+pub(super) fn parse_reduction(
+    line: &ScannedLine<'_>,
+) -> Result<ArtifactReductionV1, ArtifactDecodeError> {
     let fields = line.text.split('|').collect::<Vec<_>>();
     let ["reducer", maximum, used, completion] = fields.as_slice() else {
         return Err(malformed(line.number));
@@ -238,7 +243,7 @@ fn parse_reduction(line: &ScannedLine<'_>) -> Result<ArtifactReductionV1, Artifa
     ))
 }
 
-fn parse_trace_declaration(
+pub(super) fn parse_trace_declaration(
     line: &ScannedLine<'_>,
 ) -> Result<TraceDeclarationV1, ArtifactDecodeError> {
     let fields = line.text.split('|').collect::<Vec<_>>();
@@ -263,7 +268,7 @@ fn require_scope(
     Ok(())
 }
 
-fn following_line<'scan, 'source>(
+pub(super) fn following_line<'scan, 'source>(
     envelope: &'scan EnvelopeBoundariesV1<'source>,
     boundary: SectionBoundaryV1<'_, 'source>,
     offset: usize,
@@ -271,7 +276,7 @@ fn following_line<'scan, 'source>(
     &envelope.lines[boundary.end().number as usize + offset]
 }
 
-fn records_byte_count(lines: &[ScannedLine<'_>]) -> Result<usize, ArtifactDecodeError> {
+pub(super) fn records_byte_count(lines: &[ScannedLine<'_>]) -> Result<usize, ArtifactDecodeError> {
     lines.iter().try_fold(0_usize, |total, line| {
         total
             .checked_add(line.text.len() + 1)
@@ -298,17 +303,19 @@ fn check_count(
     Ok(())
 }
 
-struct CaseDeclarationV1 {
-    transactions: u32,
-    operations: u32,
-    bytes: u32,
-    line: u32,
+#[derive(Clone, Copy)]
+pub(super) struct CaseDeclarationV1 {
+    pub(super) transactions: u32,
+    pub(super) operations: u32,
+    pub(super) bytes: u32,
+    pub(super) line: u32,
 }
 
-struct TraceDeclarationV1 {
-    events: u32,
-    bytes: u32,
-    line: u32,
+#[derive(Clone, Copy)]
+pub(super) struct TraceDeclarationV1 {
+    pub(super) events: u32,
+    pub(super) bytes: u32,
+    pub(super) line: u32,
 }
 
 fn malformed(line: u32) -> ArtifactDecodeError {

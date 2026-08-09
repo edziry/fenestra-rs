@@ -18,6 +18,15 @@ pub(super) fn parse_trace_records_v1(
     lines.iter().map(parse_event).collect()
 }
 
+pub(super) fn inspect_trace_records_v1(
+    lines: &[ScannedLine<'_>],
+) -> Result<(), ArtifactDecodeError> {
+    for line in lines {
+        let _ = parse_event(line)?;
+    }
+    Ok(())
+}
+
 pub(super) fn encode_trace_records_v1(
     events: &[TraceEventV1],
 ) -> Result<Vec<u8>, ArtifactEncodeError> {

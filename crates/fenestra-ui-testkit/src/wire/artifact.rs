@@ -4,6 +4,7 @@ mod encode;
 mod fingerprint;
 mod grammar;
 mod model;
+mod preflight;
 mod state;
 mod trace;
 
