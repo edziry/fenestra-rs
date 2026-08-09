@@ -2,6 +2,9 @@ use crate::error::{HarnessError, HarnessErrorKind, HarnessLimitKind};
 use crate::fixture::HarnessLimitsV1;
 use crate::semantic::NodePathV1;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) fn ensure_path_depth(
     path: &NodePathV1,
     limits: HarnessLimitsV1,
