@@ -1,4 +1,6 @@
-use std::collections::{BTreeMap, HashSet};
+mod alias;
+
+use std::collections::BTreeMap;
 
 use fenestra_ui_runtime::prototype::{CommittedRuntimeSnapshot, FragmentId, NodeId};
 
@@ -110,6 +112,12 @@ impl IdentityLedgerV1 {
         increment(&mut self.summary.alias_free_snapshots)
     }
 
+    pub(crate) fn first_alias(
+        identities: &IdentityIndexV1,
+    ) -> Result<Option<FailureFingerprintV1>, HarnessError> {
+        alias::first_alias_v1(identities)
+    }
+
     pub(crate) fn verify_transition(
         &mut self,
         before: &IdentityIndexV1,
@@ -118,7 +126,7 @@ impl IdentityLedgerV1 {
         after_desired: &DesiredStateV1,
         after_snapshot: &CommittedRuntimeSnapshot,
     ) -> Result<Option<FailureFingerprintV1>, HarnessError> {
-        if let Some(fingerprint) = verify_aliases(after)? {
+        if let Some(fingerprint) = Self::first_alias(after)? {
             return Ok(Some(fingerprint));
         }
 
@@ -309,30 +317,6 @@ impl IdentityLedgerV1 {
         }
         Ok(None)
     }
-}
-
-fn verify_aliases(after: &IdentityIndexV1) -> Result<Option<FailureFingerprintV1>, HarnessError> {
-    let mut nodes = HashSet::new();
-    for (path, node) in after.nodes_in_authored_order() {
-        if !nodes.insert(node) {
-            return identity_mismatch(
-                FingerprintLocationV1::Node(path.clone()),
-                FingerprintSummaryV1::LifecycleDistinct,
-                FingerprintSummaryV1::LifecycleAliased,
-            );
-        }
-    }
-    let mut fragments = HashSet::new();
-    for (path, fragment) in after.fragments_in_authored_order() {
-        if !fragments.insert(fragment) {
-            return identity_mismatch(
-                FingerprintLocationV1::Fragment(path.clone()),
-                FingerprintSummaryV1::LifecycleDistinct,
-                FingerprintSummaryV1::LifecycleAliased,
-            );
-        }
-    }
-    Ok(None)
 }
 
 fn node_is_live(snapshot: &CommittedRuntimeSnapshot, node: NodeId) -> bool {

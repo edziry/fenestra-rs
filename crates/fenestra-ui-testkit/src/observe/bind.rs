@@ -68,6 +68,10 @@ impl BoundSnapshotV1 {
     pub(super) const fn reported_counts(&self) -> ReportedCountsV1 {
         self.reported_counts
     }
+
+    pub(super) fn into_identities(self) -> IdentityIndexV1 {
+        self.identities
+    }
 }
 
 pub(super) fn bind_expected_paths_v1<V: SnapshotViewV1 + ?Sized>(
