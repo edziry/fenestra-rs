@@ -188,6 +188,20 @@ fn live_membership_limit_precedes_reported_node_count_limit() {
     );
 }
 
+#[test]
+fn extreme_keyed_count_reports_the_limit_without_arithmetic_exhaustion() {
+    let case = ObservationCaseV1::initial();
+    let primary = FragmentPathV1::new(NodePathV1::root(), 1);
+
+    assert_limit(
+        case.observe_defects(vec![ViewDefectV1::ReportedKeyedCount {
+            fragment: primary,
+            count: usize::MAX,
+        }]),
+        HarnessLimitKind::LiveMemberships,
+    );
+}
+
 fn reported_counts(nodes: usize, fragments: usize, properties: usize) -> ViewDefectV1 {
     ViewDefectV1::ReportedCounts {
         nodes,
