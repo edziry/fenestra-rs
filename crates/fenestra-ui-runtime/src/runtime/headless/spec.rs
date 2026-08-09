@@ -1,4 +1,11 @@
-use fenestra_ui_ir::prototype::{PropertyId, TemplateNodeId};
+use std::collections::HashSet;
+
+use fenestra_ui_ir::prototype::{
+    ChildFactory, PropertyId, PropertyValue, TemplateFactory, TemplateNodeId,
+    ValidatedConstruction, ValidatedStyleProgram, ValueType,
+};
+
+use super::types::HeadlessRuntimeConfig;
 
 /// Bounded headless projection collections in deterministic diagnostic order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -220,4 +227,144 @@ impl HeadlessSurface {
     pub const fn height(self) -> i32 {
         self.height
     }
+}
+
+#[derive(Clone, Copy)]
+struct AuthoredTemplate<'a> {
+    factory: TemplateFactory<'a>,
+    under_region: bool,
+}
+
+impl HeadlessRuntimeConfig {
+    pub(crate) fn new(
+        style: ValidatedStyleProgram,
+        spec: HeadlessProjectionSpec,
+        surface: HeadlessSurface,
+    ) -> Result<Self, HeadlessProjectionErrorKind> {
+        validate_specification(style.construction(), spec, surface)?;
+        Ok(Self { style, spec })
+    }
+
+    pub(crate) fn preflight_fixed_records(
+        &self,
+        projected_nodes: Option<usize>,
+    ) -> Result<(), HeadlessProjectionErrorKind> {
+        let Some(projected_nodes) = projected_nodes else {
+            return Err(HeadlessProjectionErrorKind::CapacityExceeded(
+                HeadlessProjectionLimitKind::ComputedStyles,
+            ));
+        };
+        if projected_nodes > self.spec.capacity().computed_styles() {
+            return Err(HeadlessProjectionErrorKind::CapacityExceeded(
+                HeadlessProjectionLimitKind::ComputedStyles,
+            ));
+        }
+        if projected_nodes > self.spec.capacity().geometry() {
+            return Err(HeadlessProjectionErrorKind::CapacityExceeded(
+                HeadlessProjectionLimitKind::Geometry,
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn materialized_value(
+        &self,
+        template: TemplateFactory<'_>,
+        property: PropertyId,
+    ) -> Option<PropertyValue> {
+        self.style
+            .assignment(template.id(), property)
+            .map(|assignment| assignment.replacement().clone())
+            .or_else(|| template.effective_value(property).cloned())
+    }
+}
+
+fn validate_specification(
+    construction: &ValidatedConstruction,
+    spec: HeadlessProjectionSpec,
+    surface: HeadlessSurface,
+) -> Result<(), HeadlessProjectionErrorKind> {
+    if construction.template(spec.semantic_template()).is_none() {
+        return Err(HeadlessProjectionErrorKind::MissingSpecificationTargetOrProperty);
+    }
+    let authored = collect_authored_templates(construction)?;
+    let properties = [
+        spec.width(),
+        spec.height(),
+        spec.color(),
+        spec.visible(),
+        spec.input(),
+    ];
+    for entry in &authored {
+        for property in properties {
+            if entry.factory.component().property(property).is_none() {
+                return Err(HeadlessProjectionErrorKind::MissingSpecificationTargetOrProperty);
+            }
+        }
+    }
+
+    let typed_properties = [
+        (spec.width(), ValueType::ScalarI32),
+        (spec.height(), ValueType::ScalarI32),
+        (spec.color(), ValueType::Rgba8),
+        (spec.visible(), ValueType::Bool),
+        (spec.input(), ValueType::InputPolicy),
+    ];
+    for entry in &authored {
+        for (property, expected) in typed_properties {
+            if entry
+                .factory
+                .component()
+                .property(property)
+                .is_none_or(|declared| declared.value_type() != expected)
+            {
+                return Err(HeadlessProjectionErrorKind::PropertyTypeMismatch);
+            }
+        }
+    }
+
+    let mut semantic = authored
+        .iter()
+        .filter(|entry| entry.factory.id() == spec.semantic_template());
+    let Some(target) = semantic.next() else {
+        return Err(HeadlessProjectionErrorKind::InvalidSemanticTemplate);
+    };
+    if target.under_region || semantic.next().is_some() {
+        return Err(HeadlessProjectionErrorKind::InvalidSemanticTemplate);
+    }
+    if surface.width() < 0 || surface.height() < 0 {
+        return Err(HeadlessProjectionErrorKind::InvalidSurface);
+    }
+    Ok(())
+}
+
+fn collect_authored_templates(
+    construction: &ValidatedConstruction,
+) -> Result<Vec<AuthoredTemplate<'_>>, HeadlessProjectionErrorKind> {
+    let mut authored = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pending = vec![AuthoredTemplate {
+        factory: construction.root_factory(),
+        under_region: false,
+    }];
+    while let Some(entry) = pending.pop() {
+        if !seen.insert(entry.factory.id()) {
+            return Err(HeadlessProjectionErrorKind::InvariantViolation);
+        }
+        let children = entry.factory.children().collect::<Vec<_>>();
+        authored.push(entry);
+        for child in children.into_iter().rev() {
+            pending.push(match child {
+                ChildFactory::Static { template, .. } => AuthoredTemplate {
+                    factory: template,
+                    under_region: entry.under_region,
+                },
+                ChildFactory::Region { region, .. } => AuthoredTemplate {
+                    factory: region.repeat_body(),
+                    under_region: true,
+                },
+            });
+        }
+    }
+    Ok(authored)
 }

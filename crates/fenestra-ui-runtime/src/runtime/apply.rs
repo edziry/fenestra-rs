@@ -8,7 +8,9 @@ use super::change::{StateEditError, StructuralTracker};
 use super::error::{TransactionError, TransactionErrorKind};
 use super::expand::ExpansionContext;
 use super::fragment::FragmentId;
-use super::mutation::{KeyInsert, KeyMove, KeyRemove, MutationRecord, PropertyChange};
+use super::mutation::{
+    KeyInsert, KeyMove, KeyRemove, ManifestItem, MutationRecord, PropertyChange,
+};
 use super::state::RuntimeState;
 use super::transaction::{Operation, UiRuntime};
 
@@ -17,7 +19,31 @@ struct DraftApplication<'a> {
     state: &'a mut RuntimeState,
     records: Vec<MutationRecord>,
     property_records: HashMap<(NodeId, PropertyId), usize>,
+    property_sources: HashMap<(NodeId, PropertyId), usize>,
+    created_sources: HashMap<NodeId, usize>,
     structural: StructuralTracker,
+}
+
+pub(super) struct AppliedDraft {
+    pub(super) records: Vec<MutationRecord>,
+    property_sources: HashMap<(NodeId, PropertyId), usize>,
+    created_sources: HashMap<NodeId, usize>,
+}
+
+impl AppliedDraft {
+    pub(super) fn operation_index(&self, node: NodeId, property: PropertyId) -> Option<usize> {
+        let retained_property = self.records.iter().any(|record| {
+            matches!(
+                record,
+                MutationRecord::PropertyChanged(change)
+                    if change.node == node && change.property == property
+            )
+        });
+        retained_property
+            .then(|| self.property_sources.get(&(node, property)).copied())
+            .flatten()
+            .or_else(|| self.created_sources.get(&node).copied())
+    }
 }
 
 impl UiRuntime {
@@ -25,18 +51,24 @@ impl UiRuntime {
         &self,
         state: &mut RuntimeState,
         operations: Vec<Operation>,
-    ) -> Result<Vec<MutationRecord>, TransactionError> {
+    ) -> Result<AppliedDraft, TransactionError> {
         let mut application = DraftApplication {
             runtime: self,
             state,
             records: Vec::new(),
             property_records: HashMap::new(),
+            property_sources: HashMap::new(),
+            created_sources: HashMap::new(),
             structural: StructuralTracker::new(self.capacity.structural_changes()),
         };
         for (index, operation) in operations.into_iter().enumerate() {
             application.apply(operation, index)?;
         }
-        Ok(application.records)
+        Ok(AppliedDraft {
+            records: application.records,
+            property_sources: application.property_sources,
+            created_sources: application.created_sources,
+        })
     }
 }
 
@@ -124,6 +156,8 @@ impl DraftApplication<'_> {
                     invalidation,
                 }));
         }
+        self.property_sources
+            .insert((node, property), operation_index);
         Ok(())
     }
 
@@ -163,6 +197,11 @@ impl DraftApplication<'_> {
                 final_index,
             )
             .map_err(|error| Self::edit_error(error, operation_index))?;
+        for item in &created {
+            if let ManifestItem::Node(node) = item {
+                self.created_sources.insert(*node, operation_index);
+            }
+        }
         self.records.push(MutationRecord::KeyInserted(KeyInsert {
             fragment,
             key,

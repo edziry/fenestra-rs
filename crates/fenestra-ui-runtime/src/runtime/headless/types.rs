@@ -2,7 +2,7 @@ use fenestra_ui_ir::prototype::{PropertyId, PropertyValue, ValidatedStyleProgram
 
 use crate::logical_tree::NodeId;
 
-use super::{HeadlessProjectionSpec, HeadlessSurface};
+use super::{HeadlessProjectionErrorKind, HeadlessProjectionSpec, HeadlessSurface};
 
 /// One logical point in the provisional headless projection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -105,6 +105,33 @@ pub enum HeadlessSemanticAction {
     Activate,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct HeadlessProjectionFailure {
+    kind: HeadlessProjectionErrorKind,
+    cause: Option<(NodeId, PropertyId)>,
+}
+
+impl HeadlessProjectionFailure {
+    pub(crate) const fn new(kind: HeadlessProjectionErrorKind) -> Self {
+        Self { kind, cause: None }
+    }
+
+    pub(crate) const fn negative(node: NodeId, property: PropertyId) -> Self {
+        Self {
+            kind: HeadlessProjectionErrorKind::NegativeGeometry,
+            cause: Some((node, property)),
+        }
+    }
+
+    pub(crate) const fn kind(self) -> HeadlessProjectionErrorKind {
+        self.kind
+    }
+
+    pub(crate) const fn cause(self) -> Option<(NodeId, PropertyId)> {
+        self.cause
+    }
+}
+
 pub(crate) struct HeadlessRuntimeConfig {
     pub(super) style: ValidatedStyleProgram,
     pub(super) spec: HeadlessProjectionSpec,
@@ -137,6 +164,7 @@ pub(super) struct GeometryRecord {
     pub(super) node: NodeId,
     pub(super) bounds: HeadlessRect,
     pub(super) clip: HeadlessRect,
+    pub(super) effective_visible: bool,
 }
 
 #[derive(Clone)]

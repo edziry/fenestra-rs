@@ -1,26 +1,18 @@
 use std::collections::HashSet;
 
-use fenestra_ui_ir::prototype::{
-    ChildFactory, InputPolicy, PropertyId, PropertyValue, TemplateFactory, ValidatedConstruction,
-    ValidatedStyleProgram, ValueType,
-};
+use fenestra_ui_ir::prototype::{InputPolicy, PropertyId, PropertyValue};
 
 use super::types::{
-    ComputedProperty, ComputedStyleRecord, GeometryRecord, HeadlessProjectionState,
-    HeadlessRuntimeConfig, HitRegionRecord, SceneRectangleRecord, SemanticRecord,
+    ComputedProperty, ComputedStyleRecord, GeometryRecord, HeadlessProjectionFailure,
+    HeadlessProjectionState, HeadlessRuntimeConfig, HitRegionRecord, SceneRectangleRecord,
+    SemanticRecord,
 };
 use super::{
-    HeadlessProjectionErrorKind, HeadlessProjectionLimitKind, HeadlessProjectionSpec, HeadlessRect,
-    HeadlessSemanticAction, HeadlessSemanticRole, HeadlessSurface,
+    HeadlessProjectionErrorKind, HeadlessProjectionLimitKind, HeadlessRect, HeadlessSemanticAction,
+    HeadlessSemanticRole, HeadlessSurface,
 };
 use crate::logical_tree::NodeId;
 use crate::runtime::state::{RuntimeNode, RuntimeState};
-
-#[derive(Clone, Copy)]
-struct AuthoredTemplate<'a> {
-    factory: TemplateFactory<'a>,
-    under_region: bool,
-}
 
 #[derive(Clone, Copy)]
 struct ProjectionFrame {
@@ -30,30 +22,17 @@ struct ProjectionFrame {
     visible: bool,
 }
 
-impl HeadlessRuntimeConfig {
-    pub(crate) fn new(
-        style: ValidatedStyleProgram,
-        spec: HeadlessProjectionSpec,
-        surface: HeadlessSurface,
-    ) -> Result<Self, HeadlessProjectionErrorKind> {
-        validate_specification(style.construction(), spec, surface)?;
-        Ok(Self { style, spec })
-    }
+#[derive(Clone, Copy, Default)]
+struct DerivedCounts {
+    semantics: usize,
+    hit_regions: usize,
+    scene_rectangles: usize,
+}
 
-    pub(crate) const fn computed_style_capacity(&self) -> usize {
-        self.spec.capacity().computed_styles()
-    }
-
-    pub(crate) fn materialized_value(
-        &self,
-        template: TemplateFactory<'_>,
-        property: PropertyId,
-    ) -> Option<PropertyValue> {
-        self.style
-            .assignment(template.id(), property)
-            .map(|assignment| assignment.replacement().clone())
-            .or_else(|| template.effective_value(property).cloned())
-    }
+struct DerivedRecords {
+    semantics: Vec<SemanticRecord>,
+    hit_regions: Vec<HitRegionRecord>,
+    scene_rectangles: Vec<SceneRectangleRecord>,
 }
 
 impl RuntimeState {
@@ -61,22 +40,58 @@ impl RuntimeState {
         &self,
         config: &HeadlessRuntimeConfig,
         surface: HeadlessSurface,
-    ) -> Result<HeadlessProjectionState, HeadlessProjectionErrorKind> {
-        let node_count = self.tree.len();
-        if node_count > config.spec.capacity().computed_styles() {
-            return Err(HeadlessProjectionErrorKind::CapacityExceeded(
-                HeadlessProjectionLimitKind::ComputedStyles,
-            ));
-        }
+    ) -> Result<HeadlessProjectionState, HeadlessProjectionFailure> {
+        config
+            .preflight_fixed_records(Some(self.tree.len()))
+            .map_err(HeadlessProjectionFailure::new)?;
+        self.scan_negative_geometry(config)?;
+        let (computed_styles, geometry, counts) = self.build_fixed_projection(config, surface)?;
+        preflight_derived(config, counts)?;
+        let derived = self.build_derived_projection(config, &geometry, counts)?;
+        Ok(HeadlessProjectionState {
+            surface,
+            computed_styles,
+            geometry,
+            semantics: derived.semantics,
+            hit_regions: derived.hit_regions,
+            scene_rectangles: derived.scene_rectangles,
+        })
+    }
 
-        let root = self
-            .tree
-            .root()
-            .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
-        let root_node = self
-            .tree
-            .value(root)
-            .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
+    pub(crate) fn rebuild_headless_projection(
+        &mut self,
+        config: &HeadlessRuntimeConfig,
+    ) -> Result<(), HeadlessProjectionFailure> {
+        let surface = self.headless.as_ref().ok_or_else(invariant)?.surface;
+        self.headless = Some(self.build_headless_projection(config, surface)?);
+        Ok(())
+    }
+
+    fn scan_negative_geometry(
+        &self,
+        config: &HeadlessRuntimeConfig,
+    ) -> Result<(), HeadlessProjectionFailure> {
+        self.visit_authored_nodes(|node, stored| {
+            for property_id in [config.spec.width(), config.spec.height()] {
+                if scalar_property(stored, property_id)? < 0 {
+                    return Err(HeadlessProjectionFailure::negative(node, property_id));
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn build_fixed_projection(
+        &self,
+        config: &HeadlessRuntimeConfig,
+        surface: HeadlessSurface,
+    ) -> Result<
+        (Vec<ComputedStyleRecord>, Vec<GeometryRecord>, DerivedCounts),
+        HeadlessProjectionFailure,
+    > {
+        let node_count = self.tree.len();
+        let root = self.tree.root().ok_or_else(invariant)?;
+        let root_node = self.tree.value(root).ok_or_else(invariant)?;
         let root_bounds = HeadlessRect::new(
             0,
             0,
@@ -84,77 +99,52 @@ impl RuntimeState {
             scalar_property(root_node, config.spec.height())?,
         );
         let surface_bounds = HeadlessRect::new(0, 0, surface.width(), surface.height());
-        let mut pending = Vec::with_capacity(node_count);
-        pending.push(ProjectionFrame {
+        let mut pending = vec![ProjectionFrame {
             node: root,
             bounds: root_bounds,
             clip: intersect(root_bounds, surface_bounds)?,
             visible: bool_property(root_node, config.spec.visible())?,
-        });
+        }];
         let mut computed_styles = Vec::with_capacity(node_count);
         let mut geometry = Vec::with_capacity(node_count);
-        let mut semantics = Vec::with_capacity(1);
-        let mut hit_regions = Vec::with_capacity(node_count);
-        let mut scene_rectangles = Vec::with_capacity(node_count);
+        let mut counts = DerivedCounts::default();
         while let Some(frame) = pending.pop() {
-            let stored = self
-                .tree
-                .value(frame.node)
-                .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
-            let properties = stored
-                .properties
-                .iter()
-                .map(|property| ComputedProperty {
-                    id: property.id,
-                    value: property.value.clone(),
-                })
-                .collect();
+            let stored = self.tree.value(frame.node).ok_or_else(invariant)?;
             computed_styles.push(ComputedStyleRecord {
                 node: frame.node,
-                properties,
+                properties: stored
+                    .properties
+                    .iter()
+                    .map(|property| ComputedProperty {
+                        id: property.id,
+                        value: property.value.clone(),
+                    })
+                    .collect(),
             });
             geometry.push(GeometryRecord {
                 node: frame.node,
                 bounds: frame.bounds,
                 clip: frame.clip,
+                effective_visible: frame.visible,
             });
-
             if frame.visible && frame.clip.is_non_empty() {
+                counts.scene_rectangles = increment(counts.scene_rectangles)?;
                 if stored.template == config.spec.semantic_template() {
-                    semantics.push(SemanticRecord {
-                        node: frame.node,
-                        role: HeadlessSemanticRole::Control,
-                        label: config.spec.semantic_label(),
-                        action: HeadlessSemanticAction::Activate,
-                    });
+                    counts.semantics = increment(counts.semantics)?;
                 }
                 if input_property(stored, config.spec.input())? == InputPolicy::Accept {
-                    hit_regions.push(HitRegionRecord {
-                        node: frame.node,
-                        clip: frame.clip,
-                    });
+                    counts.hit_regions = increment(counts.hit_regions)?;
                 }
-                scene_rectangles.push(SceneRectangleRecord {
-                    node: frame.node,
-                    rectangle: frame.clip,
-                    color: color_property(stored, config.spec.color())?,
-                });
             }
 
-            let children = self
-                .tree
-                .children(frame.node)
-                .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
+            let children = self.tree.children(frame.node).ok_or_else(invariant)?;
             let mut cursor = frame.bounds.y();
             let mut child_frames = Vec::with_capacity(children.len());
             for child in children {
                 if self.tree.parent(*child) != Some(frame.node) {
-                    return Err(HeadlessProjectionErrorKind::InvariantViolation);
+                    return Err(invariant());
                 }
-                let child_node = self
-                    .tree
-                    .value(*child)
-                    .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
+                let child_node = self.tree.value(*child).ok_or_else(invariant)?;
                 let height = scalar_property(child_node, config.spec.height())?;
                 let bounds = HeadlessRect::new(
                     frame.bounds.x(),
@@ -168,95 +158,177 @@ impl RuntimeState {
                     clip: intersect(bounds, frame.clip)?,
                     visible: frame.visible && bool_property(child_node, config.spec.visible())?,
                 });
-                cursor = cursor
-                    .checked_add(height)
-                    .ok_or(HeadlessProjectionErrorKind::ArithmeticExhausted)?;
+                cursor = cursor.checked_add(height).ok_or_else(arithmetic)?;
             }
             pending.extend(child_frames.into_iter().rev());
         }
         if computed_styles.len() != node_count || geometry.len() != node_count {
-            return Err(HeadlessProjectionErrorKind::InvariantViolation);
+            return Err(invariant());
         }
+        Ok((computed_styles, geometry, counts))
+    }
 
-        Ok(HeadlessProjectionState {
-            surface,
-            computed_styles,
-            geometry,
+    fn build_derived_projection(
+        &self,
+        config: &HeadlessRuntimeConfig,
+        geometry: &[GeometryRecord],
+        counts: DerivedCounts,
+    ) -> Result<DerivedRecords, HeadlessProjectionFailure> {
+        let mut semantics = Vec::with_capacity(counts.semantics);
+        let mut hit_regions = Vec::with_capacity(counts.hit_regions);
+        let mut scene_rectangles = Vec::with_capacity(counts.scene_rectangles);
+        for record in geometry {
+            if !record.effective_visible || !record.clip.is_non_empty() {
+                continue;
+            }
+            let stored = self.tree.value(record.node).ok_or_else(invariant)?;
+            if stored.template == config.spec.semantic_template() {
+                semantics.push(SemanticRecord {
+                    node: record.node,
+                    role: HeadlessSemanticRole::Control,
+                    label: config.spec.semantic_label(),
+                    action: HeadlessSemanticAction::Activate,
+                });
+            }
+            if input_property(stored, config.spec.input())? == InputPolicy::Accept {
+                hit_regions.push(HitRegionRecord {
+                    node: record.node,
+                    clip: record.clip,
+                });
+            }
+            scene_rectangles.push(SceneRectangleRecord {
+                node: record.node,
+                rectangle: record.clip,
+                color: color_property(stored, config.spec.color())?,
+            });
+        }
+        if semantics.len() != counts.semantics
+            || hit_regions.len() != counts.hit_regions
+            || scene_rectangles.len() != counts.scene_rectangles
+        {
+            return Err(invariant());
+        }
+        Ok(DerivedRecords {
             semantics,
             hit_regions,
             scene_rectangles,
         })
     }
 
-    pub(crate) fn rebuild_headless_projection(
-        &mut self,
-        config: &HeadlessRuntimeConfig,
-    ) -> Result<(), HeadlessProjectionErrorKind> {
-        let surface = self
-            .headless
-            .as_ref()
-            .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?
-            .surface;
-        self.headless = Some(self.build_headless_projection(config, surface)?);
+    fn visit_authored_nodes(
+        &self,
+        mut visit: impl FnMut(NodeId, &RuntimeNode) -> Result<(), HeadlessProjectionFailure>,
+    ) -> Result<(), HeadlessProjectionFailure> {
+        let root = self.tree.root().ok_or_else(invariant)?;
+        let mut pending = vec![root];
+        let mut seen = HashSet::with_capacity(self.tree.len());
+        while let Some(node) = pending.pop() {
+            if !seen.insert(node) {
+                return Err(invariant());
+            }
+            let stored = self.tree.value(node).ok_or_else(invariant)?;
+            visit(node, stored)?;
+            let children = self.tree.children(node).ok_or_else(invariant)?;
+            for child in children.iter().rev() {
+                if self.tree.parent(*child) != Some(node) {
+                    return Err(invariant());
+                }
+                pending.push(*child);
+            }
+        }
+        if seen.len() != self.tree.len() {
+            return Err(invariant());
+        }
         Ok(())
     }
+}
+
+fn preflight_derived(
+    config: &HeadlessRuntimeConfig,
+    counts: DerivedCounts,
+) -> Result<(), HeadlessProjectionFailure> {
+    let capacity = config.spec.capacity();
+    for (count, limit, kind) in [
+        (
+            counts.semantics,
+            capacity.semantics(),
+            HeadlessProjectionLimitKind::Semantics,
+        ),
+        (
+            counts.hit_regions,
+            capacity.hit_regions(),
+            HeadlessProjectionLimitKind::HitRegions,
+        ),
+        (
+            counts.scene_rectangles,
+            capacity.scene_rectangles(),
+            HeadlessProjectionLimitKind::SceneRectangles,
+        ),
+    ] {
+        if count > limit {
+            return Err(HeadlessProjectionFailure::new(
+                HeadlessProjectionErrorKind::CapacityExceeded(kind),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn property(
     node: &RuntimeNode,
     property: PropertyId,
-) -> Result<&PropertyValue, HeadlessProjectionErrorKind> {
+) -> Result<&PropertyValue, HeadlessProjectionFailure> {
     node.properties
         .iter()
         .find(|candidate| candidate.id == property)
         .map(|candidate| &candidate.value)
-        .ok_or(HeadlessProjectionErrorKind::InvariantViolation)
+        .ok_or_else(invariant)
 }
 
 fn scalar_property(
     node: &RuntimeNode,
     property_id: PropertyId,
-) -> Result<i32, HeadlessProjectionErrorKind> {
+) -> Result<i32, HeadlessProjectionFailure> {
     match property(node, property_id)? {
         PropertyValue::ScalarI32(value) => Ok(*value),
-        _ => Err(HeadlessProjectionErrorKind::InvariantViolation),
+        _ => Err(invariant()),
     }
 }
 
 fn bool_property(
     node: &RuntimeNode,
     property_id: PropertyId,
-) -> Result<bool, HeadlessProjectionErrorKind> {
+) -> Result<bool, HeadlessProjectionFailure> {
     match property(node, property_id)? {
         PropertyValue::Bool(value) => Ok(*value),
-        _ => Err(HeadlessProjectionErrorKind::InvariantViolation),
+        _ => Err(invariant()),
     }
 }
 
 fn color_property(
     node: &RuntimeNode,
     property_id: PropertyId,
-) -> Result<[u8; 4], HeadlessProjectionErrorKind> {
+) -> Result<[u8; 4], HeadlessProjectionFailure> {
     match property(node, property_id)? {
         PropertyValue::Rgba8(value) => Ok(*value),
-        _ => Err(HeadlessProjectionErrorKind::InvariantViolation),
+        _ => Err(invariant()),
     }
 }
 
 fn input_property(
     node: &RuntimeNode,
     property_id: PropertyId,
-) -> Result<InputPolicy, HeadlessProjectionErrorKind> {
+) -> Result<InputPolicy, HeadlessProjectionFailure> {
     match property(node, property_id)? {
         PropertyValue::InputPolicy(value) => Ok(*value),
-        _ => Err(HeadlessProjectionErrorKind::InvariantViolation),
+        _ => Err(invariant()),
     }
 }
 
 fn intersect(
     first: HeadlessRect,
     second: HeadlessRect,
-) -> Result<HeadlessRect, HeadlessProjectionErrorKind> {
+) -> Result<HeadlessRect, HeadlessProjectionFailure> {
     let x = first.x().max(second.x());
     let y = first.y().max(second.y());
     let right =
@@ -266,112 +338,28 @@ fn intersect(
     let width = if right <= x {
         0
     } else {
-        right
-            .checked_sub(x)
-            .ok_or(HeadlessProjectionErrorKind::ArithmeticExhausted)?
+        right.checked_sub(x).ok_or_else(arithmetic)?
     };
     let height = if bottom <= y {
         0
     } else {
-        bottom
-            .checked_sub(y)
-            .ok_or(HeadlessProjectionErrorKind::ArithmeticExhausted)?
+        bottom.checked_sub(y).ok_or_else(arithmetic)?
     };
     Ok(HeadlessRect::new(x, y, width, height))
 }
 
-fn rectangle_end(origin: i32, extent: i32) -> Result<i32, HeadlessProjectionErrorKind> {
-    origin
-        .checked_add(extent)
-        .ok_or(HeadlessProjectionErrorKind::ArithmeticExhausted)
+fn rectangle_end(origin: i32, extent: i32) -> Result<i32, HeadlessProjectionFailure> {
+    origin.checked_add(extent).ok_or_else(arithmetic)
 }
 
-fn validate_specification(
-    construction: &ValidatedConstruction,
-    spec: HeadlessProjectionSpec,
-    surface: HeadlessSurface,
-) -> Result<(), HeadlessProjectionErrorKind> {
-    if construction.template(spec.semantic_template()).is_none() {
-        return Err(HeadlessProjectionErrorKind::MissingSpecificationTargetOrProperty);
-    }
-    let authored = collect_authored_templates(construction)?;
-    let properties = [
-        spec.width(),
-        spec.height(),
-        spec.color(),
-        spec.visible(),
-        spec.input(),
-    ];
-    for entry in &authored {
-        for property in properties {
-            if entry.factory.component().property(property).is_none() {
-                return Err(HeadlessProjectionErrorKind::MissingSpecificationTargetOrProperty);
-            }
-        }
-    }
-
-    let typed_properties = [
-        (spec.width(), ValueType::ScalarI32),
-        (spec.height(), ValueType::ScalarI32),
-        (spec.color(), ValueType::Rgba8),
-        (spec.visible(), ValueType::Bool),
-        (spec.input(), ValueType::InputPolicy),
-    ];
-    for entry in &authored {
-        for (property, expected) in typed_properties {
-            if entry
-                .factory
-                .component()
-                .property(property)
-                .is_none_or(|declared| declared.value_type() != expected)
-            {
-                return Err(HeadlessProjectionErrorKind::PropertyTypeMismatch);
-            }
-        }
-    }
-
-    let mut semantic = authored
-        .iter()
-        .filter(|entry| entry.factory.id() == spec.semantic_template());
-    let Some(target) = semantic.next() else {
-        return Err(HeadlessProjectionErrorKind::InvalidSemanticTemplate);
-    };
-    if target.under_region || semantic.next().is_some() {
-        return Err(HeadlessProjectionErrorKind::InvalidSemanticTemplate);
-    }
-    if surface.width() < 0 || surface.height() < 0 {
-        return Err(HeadlessProjectionErrorKind::InvalidSurface);
-    }
-    Ok(())
+fn increment(value: usize) -> Result<usize, HeadlessProjectionFailure> {
+    value.checked_add(1).ok_or_else(arithmetic)
 }
 
-fn collect_authored_templates(
-    construction: &ValidatedConstruction,
-) -> Result<Vec<AuthoredTemplate<'_>>, HeadlessProjectionErrorKind> {
-    let mut authored = Vec::new();
-    let mut seen = HashSet::new();
-    let mut pending = vec![AuthoredTemplate {
-        factory: construction.root_factory(),
-        under_region: false,
-    }];
-    while let Some(entry) = pending.pop() {
-        if !seen.insert(entry.factory.id()) {
-            return Err(HeadlessProjectionErrorKind::InvariantViolation);
-        }
-        let children = entry.factory.children().collect::<Vec<_>>();
-        authored.push(entry);
-        for child in children.into_iter().rev() {
-            pending.push(match child {
-                ChildFactory::Static { template, .. } => AuthoredTemplate {
-                    factory: template,
-                    under_region: entry.under_region,
-                },
-                ChildFactory::Region { region, .. } => AuthoredTemplate {
-                    factory: region.repeat_body(),
-                    under_region: true,
-                },
-            });
-        }
-    }
-    Ok(authored)
+const fn invariant() -> HeadlessProjectionFailure {
+    HeadlessProjectionFailure::new(HeadlessProjectionErrorKind::InvariantViolation)
+}
+
+const fn arithmetic() -> HeadlessProjectionFailure {
+    HeadlessProjectionFailure::new(HeadlessProjectionErrorKind::ArithmeticExhausted)
 }

@@ -229,21 +229,24 @@ impl UiRuntime {
 
         let mut draft = transaction.base.fork_for_transaction();
         control.panic_if(CommitCheckpoint::Draft);
-        let mut records = self.apply_operations(&mut draft, transaction.operations)?;
+        let mut applied = self.apply_operations(&mut draft, transaction.operations)?;
         control.panic_if(CommitCheckpoint::Apply);
         control.before_validation(&mut draft);
         draft
             .validate(&self.construction, self.capacity)
             .map_err(|()| TransactionError::new(TransactionErrorKind::InvariantViolation, None))?;
         control.panic_if(CommitCheckpoint::Validation);
-        records.retain(MutationRecord::is_effective);
-        let invalidation = records.iter().fold(InvalidationSet::NONE, |set, record| {
-            set.union(record.invalidation())
-        });
-        if records.is_empty() {
+        applied.records.retain(MutationRecord::is_effective);
+        let invalidation = applied
+            .records
+            .iter()
+            .fold(InvalidationSet::NONE, |set, record| {
+                set.union(record.invalidation())
+            });
+        if applied.records.is_empty() {
             return Ok(CommitReceipt {
                 generation: self.state.generation,
-                records,
+                records: applied.records,
                 invalidation,
                 _retired_generation: None,
             });
@@ -252,8 +255,14 @@ impl UiRuntime {
         if let Some(headless) = &self.headless {
             draft
                 .rebuild_headless_projection(headless)
-                .map_err(|kind| {
-                    TransactionError::new(TransactionErrorKind::Headless(kind), None)
+                .map_err(|failure| {
+                    let operation_index = failure
+                        .cause()
+                        .and_then(|(node, property)| applied.operation_index(node, property));
+                    TransactionError::new(
+                        TransactionErrorKind::Headless(failure.kind()),
+                        operation_index,
+                    )
                 })?;
         }
 
@@ -282,7 +291,7 @@ impl UiRuntime {
         self.retired.push(Arc::downgrade(&previous));
         Ok(CommitReceipt {
             generation,
-            records,
+            records: applied.records,
             invalidation,
             _retired_generation: Some(previous),
         })

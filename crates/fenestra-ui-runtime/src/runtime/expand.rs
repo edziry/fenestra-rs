@@ -8,9 +8,7 @@ use super::capacity::RuntimeCapacity;
 use super::change::{StateEditError, StructuralTracker};
 use super::error::CapacityKind;
 use super::fragment::{Fragment, FragmentId, KeyedMember};
-use super::headless::{
-    HeadlessProjectionErrorKind, HeadlessProjectionLimitKind, HeadlessRuntimeConfig,
-};
+use super::headless::{HeadlessProjectionErrorKind, HeadlessRuntimeConfig};
 use super::mutation::ManifestItem;
 use super::state::{ChildGroup, PropertySlot, RuntimeNode, RuntimeState};
 
@@ -35,9 +33,14 @@ impl<'a> ExpansionContext<'a> {
         self.construction
     }
 
-    pub(crate) fn computed_style_capacity(self) -> Option<usize> {
-        self.headless
-            .map(HeadlessRuntimeConfig::computed_style_capacity)
+    fn preflight_fixed_records(
+        self,
+        projected_nodes: Option<usize>,
+    ) -> Result<(), HeadlessProjectionErrorKind> {
+        match self.headless {
+            Some(config) => config.preflight_fixed_records(projected_nodes),
+            None => Ok(()),
+        }
     }
 
     fn materialized_value(
@@ -97,6 +100,12 @@ impl MeasuredCount {
             || current
                 .checked_add(self.value)
                 .is_none_or(|total| total > limit)
+    }
+
+    fn projected(self, current: usize) -> Option<usize> {
+        (!self.overflowed)
+            .then(|| current.checked_add(self.value))
+            .flatten()
     }
 }
 
@@ -179,16 +188,9 @@ impl RuntimeState {
             return Err(StateEditError::Capacity(CapacityKind::StructuralChanges));
         }
         self.check_live_footprint(footprint, capacity)?;
-        if expansion
-            .computed_style_capacity()
-            .is_some_and(|limit| footprint.nodes.exceeds(self.tree.len(), limit))
-        {
-            return Err(StateEditError::Headless(
-                HeadlessProjectionErrorKind::CapacityExceeded(
-                    HeadlessProjectionLimitKind::ComputedStyles,
-                ),
-            ));
-        }
+        expansion
+            .preflight_fixed_records(footprint.nodes.projected(self.tree.len()))
+            .map_err(StateEditError::Headless)?;
         structural.reserve(created.value)
     }
 

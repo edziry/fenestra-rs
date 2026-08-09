@@ -63,8 +63,10 @@ impl RuntimeState {
                 RuntimeInitializationError::new(RuntimeInitializationErrorKind::InvariantViolation)
             })?;
             state.headless = Some(state.build_headless_projection(config, surface).map_err(
-                |kind| {
-                    RuntimeInitializationError::new(RuntimeInitializationErrorKind::Headless(kind))
+                |failure| {
+                    RuntimeInitializationError::new(RuntimeInitializationErrorKind::Headless(
+                        failure.kind(),
+                    ))
                 },
             )?);
         }
