@@ -5,7 +5,6 @@ use crate::semantic::NodePathV1;
 #[cfg(test)]
 mod tests;
 
-#[cfg_attr(not(test), expect(dead_code))]
 #[derive(Clone, Copy)]
 pub(super) struct ObservationLimitCrossingsV1 {
     live_memberships: bool,
@@ -15,7 +14,6 @@ pub(super) struct ObservationLimitCrossingsV1 {
     normalized_properties: bool,
 }
 
-#[cfg_attr(not(test), expect(dead_code))]
 impl ObservationLimitCrossingsV1 {
     pub(super) const fn new(
         live_memberships: bool,
@@ -45,7 +43,6 @@ impl ObservationLimitCrossingsV1 {
     }
 }
 
-#[cfg_attr(not(test), expect(dead_code))]
 pub(super) const fn first_observation_limit_v1(
     crossings: ObservationLimitCrossingsV1,
 ) -> Option<HarnessLimitKind> {

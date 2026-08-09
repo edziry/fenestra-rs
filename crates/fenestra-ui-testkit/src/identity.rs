@@ -108,7 +108,7 @@ impl IdentityLedgerV1 {
         }
     }
 
-    pub(crate) fn record_alias_free_snapshot(&mut self) -> Result<(), HarnessError> {
+    fn record_alias_free_snapshot(&mut self) -> Result<(), HarnessError> {
         increment(&mut self.summary.alias_free_snapshots)
     }
 
@@ -116,6 +116,20 @@ impl IdentityLedgerV1 {
         identities: &IdentityIndexV1,
     ) -> Result<Option<FailureFingerprintV1>, HarnessError> {
         alias::first_alias_v1(identities)
+    }
+
+    pub(crate) fn verify_initial_aliases(
+        &mut self,
+        identities: &IdentityIndexV1,
+    ) -> Result<Option<FailureFingerprintV1>, HarnessError> {
+        if let Some(fingerprint) = Self::first_alias(identities)? {
+            return Ok(Some(fingerprint));
+        }
+
+        let mut draft = self.clone();
+        draft.record_alias_free_snapshot()?;
+        *self = draft;
+        Ok(None)
     }
 
     pub(crate) fn verify_transition(

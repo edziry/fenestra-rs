@@ -1,5 +1,9 @@
+mod observation;
+
 use fenestra_ui_ir::prototype::InvalidationSet;
-use fenestra_ui_runtime::prototype::{RuntimeInitializationError, UiRuntime};
+use fenestra_ui_runtime::prototype::{
+    CommittedRuntimeSnapshot, RuntimeInitializationError, UiRuntime,
+};
 
 use super::commit::{
     CommitShapeV1, RejectionShapeV1, observe_after_verified_commit_v1, verify_rejection_shape,
@@ -11,13 +15,16 @@ use crate::case::{GeneratedCaseV1, TransactionV1};
 use crate::desired::DesiredStateV1;
 use crate::error::{HarnessError, HarnessErrorKind};
 use crate::failure::ReplayFailureV1;
-use crate::fingerprint::compare_normalized_state_v1;
 use crate::fixture::RuntimeOracleFixtureV1;
 use crate::identity::IdentityLedgerV1;
 use crate::model::clean_rebuild_v1;
-use crate::observe::observe_snapshot_indexed_v1;
+use crate::observe::{ObservationOutcomeV1, observe_snapshot_against_view_v1};
 use crate::resolve::ResolvedBaseV1;
+use crate::semantic::NormalizedStateV1;
 use crate::trace::{TraceComparisonV1, TraceEventV1, TraceFaultV1, TraceOutcomeV1};
+use observation::{observation_error_v1, require_complete_observation_v1};
+
+pub(super) use observation::ObservationPhaseV1;
 
 pub(super) struct ReplayRunV1 {
     pub(super) report: ReplayReportV1,
@@ -41,6 +48,23 @@ pub(super) fn run_case_v1(
     case: &GeneratedCaseV1,
     fault: Option<TraceFaultV1>,
 ) -> Result<ReplayRunV1, HarnessError> {
+    let construction = fixture.construction();
+    let limits = fixture.harness_limits();
+    run_case_with_observer_v1(fixture, case, fault, |_, expected, snapshot| {
+        observe_snapshot_against_view_v1(construction, expected, snapshot, limits)
+    })
+}
+
+pub(super) fn run_case_with_observer_v1(
+    fixture: &RuntimeOracleFixtureV1,
+    case: &GeneratedCaseV1,
+    fault: Option<TraceFaultV1>,
+    mut observer: impl FnMut(
+        ObservationPhaseV1,
+        &NormalizedStateV1,
+        &CommittedRuntimeSnapshot,
+    ) -> Result<ObservationOutcomeV1, HarnessError>,
+) -> Result<ReplayRunV1, HarnessError> {
     let (transaction_count, operation_count) = validate_case(fixture, case)?;
     let fault = FaultAdapterV1::validate(case, fault)?;
     let limits = fixture.harness_limits();
@@ -55,12 +79,14 @@ pub(super) fn run_case_v1(
     {
         let initial_snapshot = runtime.committed();
         let expected = clean_rebuild_v1(fixture.construction(), &desired, limits)?;
-        let observed =
-            observe_snapshot_indexed_v1(fixture.construction(), &initial_snapshot, limits)?;
-        if compare_normalized_state_v1(&expected, observed.normalized())?.is_some() {
-            return Err(state_error());
+        let observed = require_complete_observation_v1(observer(
+            ObservationPhaseV1::Initial,
+            &expected,
+            &initial_snapshot,
+        )?)?;
+        if let Some(fingerprint) = ledger.verify_initial_aliases(observed.identities())? {
+            return Err(observation_error_v1(&fingerprint));
         }
-        ledger.record_alias_free_snapshot()?;
     }
 
     let mut verified_step_count = 0_u32;
@@ -77,6 +103,7 @@ pub(super) fn run_case_v1(
             transaction,
             sequence,
             &fault,
+            &mut observer,
         )?;
         match step {
             ReplayStepV1::Match {
@@ -134,17 +161,30 @@ fn replay_step_v1(
     transaction: &TransactionV1,
     sequence: u32,
     fault: &FaultAdapterV1,
+    observer: &mut impl FnMut(
+        ObservationPhaseV1,
+        &NormalizedStateV1,
+        &CommittedRuntimeSnapshot,
+    ) -> Result<ObservationOutcomeV1, HarnessError>,
 ) -> Result<ReplayStepV1, HarnessError> {
     let limits = fixture.harness_limits();
     let transaction_id = transaction.id();
     let base_snapshot = runtime.committed();
     let expected_before = clean_rebuild_v1(fixture.construction(), desired, limits)
         .map_err(|error| error.at_transaction(transaction_id))?;
-    let observed_before =
-        observe_snapshot_indexed_v1(fixture.construction(), &base_snapshot, limits)
-            .map_err(|error| error.at_transaction(transaction_id))?;
-    if compare_normalized_state_v1(&expected_before, observed_before.normalized())?.is_some() {
-        return Err(state_error().at_transaction(transaction_id));
+    let observed_before = require_complete_observation_v1(
+        observer(
+            ObservationPhaseV1::Before(transaction_id),
+            &expected_before,
+            &base_snapshot,
+        )
+        .map_err(|error| error.at_transaction(transaction_id))?,
+    )
+    .map_err(|error| error.at_transaction(transaction_id))?;
+    if let Some(fingerprint) = IdentityLedgerV1::first_alias(observed_before.identities())
+        .map_err(|error| error.at_transaction(transaction_id))?
+    {
+        return Err(observation_error_v1(&fingerprint).at_transaction(transaction_id));
     }
 
     let before_generation = base_snapshot.generation().get();
@@ -193,29 +233,31 @@ fn replay_step_v1(
         TraceOutcomeV1::Commit
     };
     let commit_shape = CommitShapeV1::observe(&base_snapshot, &after_snapshot, &receipt);
-    let (expected_after, observed_after) = observe_after_verified_commit_v1(commit_shape, || {
+    let observation = observe_after_verified_commit_v1(commit_shape, || {
         let expected = clean_rebuild_v1(fixture.construction(), &draft, limits)?;
-        let observed =
-            observe_snapshot_indexed_v1(fixture.construction(), &after_snapshot, limits)?;
-        Ok((expected, observed))
+        observer(
+            ObservationPhaseV1::AfterCommit(transaction_id),
+            &expected,
+            &after_snapshot,
+        )
     })
     .map_err(|error| error.at_transaction(transaction_id))?;
-
-    if let Some(fingerprint) =
-        compare_normalized_state_v1(&expected_after, observed_after.normalized())?
-    {
-        let event = committed_event(
-            sequence,
-            transaction,
-            commit_shape,
-            outcome,
-            TraceComparisonV1::Mismatch,
-        )?;
-        return Ok(ReplayStepV1::Failure {
-            event,
-            failure: ReplayFailureV1::new(transaction_id, None, fingerprint),
-        });
-    }
+    let observed_after = match observation {
+        ObservationOutcomeV1::Complete(observed) => observed,
+        ObservationOutcomeV1::Mismatch(fingerprint) => {
+            let event = committed_event(
+                sequence,
+                transaction,
+                commit_shape,
+                outcome,
+                TraceComparisonV1::Mismatch,
+            )?;
+            return Ok(ReplayStepV1::Failure {
+                event,
+                failure: ReplayFailureV1::new(transaction_id, None, fingerprint),
+            });
+        }
+    };
 
     if let Some(fingerprint) = ledger
         .verify_transition(
@@ -330,10 +372,6 @@ fn increment(value: &mut u32) -> Result<(), HarnessError> {
 
 fn initialization_error(_: RuntimeInitializationError) -> HarnessError {
     HarnessError::new(HarnessErrorKind::RuntimeInitialization)
-}
-
-fn state_error() -> HarnessError {
-    HarnessError::new(HarnessErrorKind::StateMismatch)
 }
 
 fn arithmetic_error() -> HarnessError {

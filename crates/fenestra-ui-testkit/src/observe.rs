@@ -1,6 +1,4 @@
-#[cfg_attr(not(test), expect(dead_code))]
 mod bind;
-#[cfg_attr(not(test), expect(dead_code))]
 mod diagnose;
 mod limits;
 mod partial;
@@ -18,7 +16,6 @@ use crate::fixture::HarnessLimitsV1;
 use crate::identity::IdentityIndexV1;
 use crate::semantic::NormalizedStateV1;
 
-#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) enum ObservationOutcomeV1 {
     Complete(ObservedSnapshotV1),
     Mismatch(FailureFingerprintV1),
@@ -37,6 +34,7 @@ impl ObservedSnapshotV1 {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn normalized(&self) -> &NormalizedStateV1 {
         &self.normalized
     }
@@ -68,7 +66,6 @@ pub(crate) fn observe_snapshot_indexed_v1(
     partial::observe_snapshot_indexed_v1(construction, snapshot, limits)
 }
 
-#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn observe_snapshot_against_view_v1<V: view::SnapshotViewV1 + ?Sized>(
     _construction: &ValidatedConstruction,
     expected: &NormalizedStateV1,
