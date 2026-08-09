@@ -5,6 +5,7 @@ use fenestra_ui_runtime::prototype::{
     CapacityKind, RuntimeCapacity, RuntimeInitializationErrorKind, TransactionErrorKind, UiRuntime,
 };
 
+use support::multiplicity::{OUTER_REGION, hidden_overflow_construction};
 use support::{KEY, LIST, WIDTH, capacity, construction};
 
 fn initialization_error(capacity: RuntimeCapacity) -> RuntimeInitializationErrorKind {
@@ -100,6 +101,27 @@ fn structural_capacity_wins_a_multi_capacity_insertion() {
         error.kind(),
         TransactionErrorKind::CapacityExceeded(CapacityKind::StructuralChanges)
     );
+    assert_eq!(error.operation_index(), Some(0));
+}
+
+#[test]
+fn structural_capacity_wins_when_hidden_factory_multiplicity_overflows() {
+    let limits = RuntimeCapacity::new(1, usize::MAX, usize::MAX, usize::MAX, usize::MAX, 1);
+    let mut runtime = UiRuntime::new(hidden_overflow_construction(), limits).unwrap();
+    let before = runtime.committed();
+    let outer = before.fragment(before.root(), OUTER_REGION).unwrap();
+    let mut transaction = runtime.begin_transaction();
+    transaction.insert_keyed(outer, 7, 0).unwrap();
+
+    let error = runtime.commit(transaction).unwrap_err();
+
+    assert_eq!(
+        error.kind(),
+        TransactionErrorKind::CapacityExceeded(CapacityKind::StructuralChanges)
+    );
+    assert_eq!(error.operation_index(), Some(0));
+    assert!(before.shares_state_with(&runtime.committed()));
+    assert_eq!(runtime.committed().generation().get(), 0);
 }
 
 #[test]
@@ -175,8 +197,20 @@ fn retained_generations_block_until_every_old_handle_is_released() {
         error.kind(),
         TransactionErrorKind::CapacityExceeded(CapacityKind::RetainedGenerations)
     );
+    assert_eq!(error.operation_index(), None);
 
     drop(first_receipt);
+    let mut still_blocked = runtime.begin_transaction();
+    still_blocked
+        .set_property(root, WIDTH, PropertyValue::ScalarI32(300))
+        .unwrap();
+    let error = runtime.commit(still_blocked).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        TransactionErrorKind::CapacityExceeded(CapacityKind::RetainedGenerations)
+    );
+    assert_eq!(error.operation_index(), None);
+
     drop(generation_zero);
     let mut retry = runtime.begin_transaction();
     retry
@@ -187,6 +221,36 @@ fn retained_generations_block_until_every_old_handle_is_released() {
             .commit(retry)
             .expect("released generation should unblock"),
     );
+}
+
+#[test]
+fn a_receipt_alone_retains_its_previous_generation() {
+    let limits = capacity().with_retained_generations(1);
+    let mut runtime = UiRuntime::new(construction(), limits).unwrap();
+    let root = runtime.committed().root();
+    let mut first = runtime.begin_transaction();
+    first
+        .set_property(root, WIDTH, PropertyValue::ScalarI32(200))
+        .unwrap();
+    let receipt = runtime.commit(first).unwrap();
+
+    let mut blocked = runtime.begin_transaction();
+    blocked
+        .set_property(root, WIDTH, PropertyValue::ScalarI32(300))
+        .unwrap();
+    let error = runtime.commit(blocked).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        TransactionErrorKind::CapacityExceeded(CapacityKind::RetainedGenerations)
+    );
+    assert_eq!(error.operation_index(), None);
+
+    drop(receipt);
+    let mut retry = runtime.begin_transaction();
+    retry
+        .set_property(root, WIDTH, PropertyValue::ScalarI32(300))
+        .unwrap();
+    drop(runtime.commit(retry).unwrap());
 }
 
 #[test]
@@ -210,6 +274,7 @@ fn old_transaction_bases_participate_in_the_retained_bound() {
         error.kind(),
         TransactionErrorKind::CapacityExceeded(CapacityKind::RetainedGenerations)
     );
+    assert_eq!(error.operation_index(), None);
 
     drop(old_transaction);
     let mut retry = runtime.begin_transaction();

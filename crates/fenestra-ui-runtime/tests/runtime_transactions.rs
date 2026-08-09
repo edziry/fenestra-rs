@@ -199,6 +199,7 @@ fn stale_and_foreign_transactions_fail_before_operations() {
         .commit(foreign)
         .expect_err("another runtime base should be foreign");
     assert_eq!(error.kind(), TransactionErrorKind::StaleBase);
+    assert_eq!(error.operation_index(), None);
 }
 
 #[test]

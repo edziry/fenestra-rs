@@ -265,6 +265,7 @@ fn equal_keys_are_local_and_foreign_fragments_fail_closed() {
     foreign.remove_keyed(foreign_fragment, KEY).unwrap();
     let error = runtime.commit(foreign).unwrap_err();
     assert_eq!(error.kind(), TransactionErrorKind::MissingFragment);
+    assert_eq!(error.operation_index(), Some(0));
 }
 
 #[test]

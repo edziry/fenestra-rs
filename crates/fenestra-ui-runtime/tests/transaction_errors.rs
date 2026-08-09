@@ -1,9 +1,14 @@
 mod support;
 
 use fenestra_ui_ir::prototype::{PropertyId, PropertyValue};
-use fenestra_ui_runtime::prototype::{TransactionErrorKind, UiRuntime};
+use fenestra_ui_runtime::prototype::{TransactionError, TransactionErrorKind, UiRuntime};
 
 use support::{KEY, LIST, VALUE, WIDTH, capacity, construction};
+
+fn assert_operation_error(error: TransactionError, expected: TransactionErrorKind) {
+    assert_eq!(error.kind(), expected);
+    assert_eq!(error.operation_index(), Some(0));
+}
 
 #[test]
 fn direct_errors_follow_node_property_type_priority() {
@@ -18,27 +23,27 @@ fn direct_errors_follow_node_property_type_priority() {
             PropertyValue::Bool(false),
         )
         .unwrap();
-    assert_eq!(
-        runtime.commit(missing_node).unwrap_err().kind(),
-        TransactionErrorKind::MissingNode
+    assert_operation_error(
+        runtime.commit(missing_node).unwrap_err(),
+        TransactionErrorKind::MissingNode,
     );
 
     let mut unknown_property = runtime.begin_transaction();
     unknown_property
         .set_property(root, PropertyId::new(u32::MAX), PropertyValue::Bool(false))
         .unwrap();
-    assert_eq!(
-        runtime.commit(unknown_property).unwrap_err().kind(),
-        TransactionErrorKind::UnknownProperty
+    assert_operation_error(
+        runtime.commit(unknown_property).unwrap_err(),
+        TransactionErrorKind::UnknownProperty,
     );
 
     let mut wrong_type = runtime.begin_transaction();
     wrong_type
         .set_property(root, WIDTH, PropertyValue::Bool(false))
         .unwrap();
-    assert_eq!(
-        runtime.commit(wrong_type).unwrap_err().kind(),
-        TransactionErrorKind::PropertyTypeMismatch
+    assert_operation_error(
+        runtime.commit(wrong_type).unwrap_err(),
+        TransactionErrorKind::PropertyTypeMismatch,
     );
 }
 
@@ -58,9 +63,9 @@ fn keyed_errors_follow_fragment_key_property_type_priority() {
             PropertyValue::Bool(false),
         )
         .unwrap();
-    assert_eq!(
-        runtime.commit(update_missing).unwrap_err().kind(),
-        TransactionErrorKind::MissingKey
+    assert_operation_error(
+        runtime.commit(update_missing).unwrap_err(),
+        TransactionErrorKind::MissingKey,
     );
 
     let mut update_unknown = runtime.begin_transaction();
@@ -72,18 +77,18 @@ fn keyed_errors_follow_fragment_key_property_type_priority() {
             PropertyValue::Bool(false),
         )
         .unwrap();
-    assert_eq!(
-        runtime.commit(update_unknown).unwrap_err().kind(),
-        TransactionErrorKind::UnknownProperty
+    assert_operation_error(
+        runtime.commit(update_unknown).unwrap_err(),
+        TransactionErrorKind::UnknownProperty,
     );
 
     let mut update_type = runtime.begin_transaction();
     update_type
         .update_keyed(list, KEY, VALUE, PropertyValue::Bool(false))
         .unwrap();
-    assert_eq!(
-        runtime.commit(update_type).unwrap_err().kind(),
-        TransactionErrorKind::PropertyTypeMismatch
+    assert_operation_error(
+        runtime.commit(update_type).unwrap_err(),
+        TransactionErrorKind::PropertyTypeMismatch,
     );
 }
 
@@ -94,16 +99,80 @@ fn duplicate_and_missing_keys_win_before_indices() {
     let list = committed.fragment(committed.root(), LIST).unwrap();
     let mut duplicate = runtime.begin_transaction();
     duplicate.insert_keyed(list, KEY, usize::MAX).unwrap();
-    assert_eq!(
-        runtime.commit(duplicate).unwrap_err().kind(),
-        TransactionErrorKind::DuplicateKey
+    assert_operation_error(
+        runtime.commit(duplicate).unwrap_err(),
+        TransactionErrorKind::DuplicateKey,
     );
 
     let mut missing = runtime.begin_transaction();
     missing.move_keyed(list, u64::MAX, usize::MAX).unwrap();
-    assert_eq!(
-        runtime.commit(missing).unwrap_err().kind(),
-        TransactionErrorKind::MissingKey
+    assert_operation_error(
+        runtime.commit(missing).unwrap_err(),
+        TransactionErrorKind::MissingKey,
+    );
+}
+
+#[test]
+fn keyed_lanes_report_missing_fragments_before_other_fields() {
+    let mut runtime = UiRuntime::new(construction(), capacity()).unwrap();
+    let foreign = UiRuntime::new(construction(), capacity()).unwrap();
+    let committed = foreign.committed();
+    let fragment = committed.fragment(committed.root(), LIST).unwrap();
+
+    let mut insert = runtime.begin_transaction();
+    insert.insert_keyed(fragment, KEY, usize::MAX).unwrap();
+    assert_operation_error(
+        runtime.commit(insert).unwrap_err(),
+        TransactionErrorKind::MissingFragment,
+    );
+
+    let mut movement = runtime.begin_transaction();
+    movement.move_keyed(fragment, u64::MAX, usize::MAX).unwrap();
+    assert_operation_error(
+        runtime.commit(movement).unwrap_err(),
+        TransactionErrorKind::MissingFragment,
+    );
+
+    let mut update = runtime.begin_transaction();
+    update
+        .update_keyed(
+            fragment,
+            u64::MAX,
+            PropertyId::new(u32::MAX),
+            PropertyValue::Bool(false),
+        )
+        .unwrap();
+    assert_operation_error(
+        runtime.commit(update).unwrap_err(),
+        TransactionErrorKind::MissingFragment,
+    );
+
+    let mut removal = runtime.begin_transaction();
+    removal.remove_keyed(fragment, u64::MAX).unwrap();
+    assert_operation_error(
+        runtime.commit(removal).unwrap_err(),
+        TransactionErrorKind::MissingFragment,
+    );
+}
+
+#[test]
+fn move_index_and_remove_key_errors_keep_operation_context() {
+    let mut runtime = UiRuntime::new(construction(), capacity()).unwrap();
+    let committed = runtime.committed();
+    let list = committed.fragment(committed.root(), LIST).unwrap();
+
+    let mut movement = runtime.begin_transaction();
+    movement.move_keyed(list, KEY, usize::MAX).unwrap();
+    assert_operation_error(
+        runtime.commit(movement).unwrap_err(),
+        TransactionErrorKind::IndexOutOfBounds,
+    );
+
+    let mut removal = runtime.begin_transaction();
+    removal.remove_keyed(list, u64::MAX).unwrap();
+    assert_operation_error(
+        runtime.commit(removal).unwrap_err(),
+        TransactionErrorKind::MissingKey,
     );
 }
 
@@ -136,9 +205,9 @@ fn semantic_errors_win_before_apply_time_capacity() {
     let mut duplicate = runtime.begin_transaction();
     duplicate.insert_keyed(list, KEY, 2).unwrap();
 
-    assert_eq!(
-        runtime.commit(duplicate).unwrap_err().kind(),
-        TransactionErrorKind::DuplicateKey
+    assert_operation_error(
+        runtime.commit(duplicate).unwrap_err(),
+        TransactionErrorKind::DuplicateKey,
     );
 }
 
@@ -158,4 +227,5 @@ fn diagnostics_keep_values_and_physical_identities_private() {
     assert!(!debug.contains("false"));
     assert!(!display.contains("false"));
     assert_eq!(format!("{list:?}"), "FragmentId(..)");
+    assert_eq!(error.operation_index(), Some(0));
 }

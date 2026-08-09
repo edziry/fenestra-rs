@@ -1,19 +1,17 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use fenestra_ui_ir::prototype::{PropertyValue, ValidatedConstruction};
-use fenestra_ui_runtime::prototype::CommittedRuntimeSnapshot;
+use fenestra_ui_ir::prototype::{
+    ChildFactory, PropertyId, PropertyValue, RegionFactory, TemplateFactory, ValidatedConstruction,
+};
+use fenestra_ui_runtime::prototype::{CommittedRuntimeSnapshot, FragmentId, NodeId};
 
-use super::{KEY, LIST, NESTED_KEY, NESTED_LIST, SECOND_KEY, VALUE, WIDTH};
+use super::{ITEM_BODY, KEY, LIST, SECOND_KEY, VALUE, WIDTH};
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct CleanMember {
-    key: u64,
-    value: PropertyValue,
-}
-
-struct CleanState {
-    root_width: PropertyValue,
-    members: Vec<CleanMember>,
+#[derive(Default)]
+struct ExpectedCounts {
+    nodes: HashSet<NodeId>,
+    fragments: HashSet<FragmentId>,
+    property_slots: usize,
 }
 
 pub struct CleanModel {
@@ -69,64 +67,121 @@ impl CleanModel {
     }
 
     pub fn assert_matches(&self, committed: &CommittedRuntimeSnapshot) {
-        let expected = self.reconstruct();
-        let root = committed.root();
-        let list = committed.fragment(root, LIST).expect("list should be live");
-        assert_eq!(committed.property(root, WIDTH), Some(&expected.root_width));
-        let actual = committed.keyed_members(list).unwrap().collect::<Vec<_>>();
-        assert_eq!(
-            actual.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
-            expected
-                .members
-                .iter()
-                .map(|member| member.key)
-                .collect::<Vec<_>>()
+        let mut counts = ExpectedCounts::default();
+        self.assert_reconstructed_node(
+            committed,
+            committed.root(),
+            self.construction.root_factory(),
+            None,
+            &mut counts,
         );
-        assert_eq!(
-            committed.children(root).unwrap()[1..],
-            actual.iter().map(|(_, node)| *node).collect::<Vec<_>>()
-        );
-        for (member, (_, node)) in expected.members.iter().zip(actual) {
-            assert_eq!(committed.property(node, VALUE), Some(&member.value));
-            let nested = committed
-                .fragment(node, NESTED_LIST)
-                .expect("nested fragment should be rebuilt");
-            assert!(committed.keyed_member(nested, NESTED_KEY).is_some());
-        }
+        assert_eq!(committed.node_count(), counts.nodes.len());
+        assert_eq!(committed.fragment_count(), counts.fragments.len());
+        assert_eq!(committed.property_slot_count(), counts.property_slots);
     }
 
     pub fn initial_keys_are_present(&self) {
         assert_eq!(self.keys, vec![KEY, SECOND_KEY]);
     }
 
-    fn reconstruct(&self) -> CleanState {
-        let root = self.construction.root_factory();
-        let repeat = self
-            .construction
-            .region(LIST)
-            .expect("list should resolve")
-            .repeat_body();
-        let root_width = self.root_width.clone().unwrap_or_else(|| {
-            root.effective_value(WIDTH)
-                .expect("root width should resolve")
-                .clone()
-        });
-        let members = self
-            .keys
-            .iter()
-            .map(|key| CleanMember {
-                key: *key,
-                value: self.member_values.get(key).cloned().unwrap_or_else(|| {
-                    repeat
-                        .effective_value(VALUE)
-                        .expect("member value should resolve")
-                        .clone()
-                }),
-            })
-            .collect();
-        CleanState {
-            root_width,
-            members,
+    fn assert_reconstructed_node(
+        &self,
+        committed: &CommittedRuntimeSnapshot,
+        node: NodeId,
+        template: TemplateFactory<'_>,
+        list_key: Option<u64>,
+        counts: &mut ExpectedCounts,
+    ) {
+        assert!(counts.nodes.insert(node), "node identity visited twice");
+        assert_eq!(committed.template(node), Some(template.id()));
+        assert_eq!(committed.component(node), Some(template.component().id()));
+
+        for property in template.component().properties() {
+            counts.property_slots = counts
+                .property_slots
+                .checked_add(1)
+                .expect("reference property count should remain bounded");
+            assert_eq!(
+                committed.property(node, property.id()),
+                Some(self.expected_value(template, property.id(), list_key))
+            );
         }
+
+        let children = committed
+            .children(node)
+            .expect("reconstructed node should remain live");
+        let mut offset = 0usize;
+        for child in template.children() {
+            match child {
+                ChildFactory::Static { template, .. } => {
+                    let child_node = children[offset];
+                    assert_eq!(committed.parent(child_node), Some(node));
+                    self.assert_reconstructed_node(committed, child_node, template, None, counts);
+                    offset += 1;
+                }
+                ChildFactory::Region { region, .. } => {
+                    let fragment = committed
+                        .fragment(node, region.id())
+                        .expect("reconstructed region should remain live");
+                    assert!(
+                        counts.fragments.insert(fragment),
+                        "fragment identity visited twice"
+                    );
+                    let members = committed
+                        .keyed_members(fragment)
+                        .expect("reconstructed fragment should remain live")
+                        .collect::<Vec<_>>();
+                    let keys = self.expected_keys(region);
+                    assert_eq!(
+                        members.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
+                        keys
+                    );
+                    for (index, (key, member)) in members.into_iter().enumerate() {
+                        assert_eq!(children[offset + index], member);
+                        assert_eq!(committed.parent(member), Some(node));
+                        self.assert_reconstructed_node(
+                            committed,
+                            member,
+                            region.repeat_body(),
+                            (region.id() == LIST).then_some(key),
+                            counts,
+                        );
+                    }
+                    offset += keys.len();
+                }
+            }
+        }
+        assert_eq!(offset, children.len());
+    }
+
+    fn expected_keys(&self, region: RegionFactory<'_>) -> Vec<u64> {
+        if region.id() == LIST {
+            self.keys.clone()
+        } else {
+            region.initial_keys().map(|key| key.value()).collect()
+        }
+    }
+
+    fn expected_value<'a>(
+        &'a self,
+        template: TemplateFactory<'a>,
+        property: PropertyId,
+        list_key: Option<u64>,
+    ) -> &'a PropertyValue {
+        if template.id() == self.construction.root_factory().id()
+            && property == WIDTH
+            && let Some(value) = &self.root_width
+        {
+            return value;
+        }
+        if template.id() == ITEM_BODY
+            && property == VALUE
+            && let Some(value) = list_key.and_then(|key| self.member_values.get(&key))
+        {
+            return value;
+        }
+        template
+            .effective_value(property)
+            .expect("reconstructed property should resolve")
     }
 }
