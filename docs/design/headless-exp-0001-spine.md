@@ -161,9 +161,9 @@ Geometry uses signed checked arithmetic and this fixture-only vertical rule:
    that `x`, the current cursor `y`, `min(child_width,parent_geometry.width)`,
    and the child's declared height. The cursor advances by that declared height
    with checked addition.
-3. Nested children repeat step 2. Clipping never changes stored geometry or the
-   cursor: each child clip is its geometry intersected with its parent's clip.
-   Hidden, empty, or fully clipped siblings still advance the cursor.
+3. Nested children repeat step 2. Clip intersection keeps the maximum origin,
+   clamps each extent at zero, and never changes geometry or the cursor. Hidden,
+   empty, or fully clipped siblings still advance the cursor.
 4. Effective visibility is the conjunction of the node and all ancestor
    visibility values. `InputPolicy::Ignore` excludes only that node and does
    not suppress an accepting descendant.
@@ -214,26 +214,26 @@ are inspected before allocating their corresponding vectors. The runtime live
 node and property-slot ceilings remain authoritative for logical storage.
 Retained projection memory follows the existing retained-generation bound.
 
-Failures use closed categories and no free-form message:
+Failures use closed categories, no free-form message, and this applicability
+order:
 
 1. missing specification target or property;
 2. property type mismatch;
 3. invalid or non-unique semantic template;
 4. surface validity;
-5. projection limits in computed-style, geometry, semantic, hit, scene order;
+5. computed-style and geometry limits;
 6. negative geometry;
 7. arithmetic exhaustion;
-8. internal invariant failure.
+8. semantic, hit, and scene limits;
+9. internal invariant failure.
 
-Initialization anchors no transaction operation. A commit failure identifies
-the responsible staged operation when one directly introduced the invalid
-value; derived or cross-record failure may omit that index. All arithmetic and
-capacity projections complete before mutating the published allocation.
-`RuntimeInitializationErrorKind` and `TransactionErrorKind` gain closed
-headless variants, but runtime-oracle wire V1 gains no record or enum. Its case
-language cannot construct headless mode or resize; exhaustive legacy rejection
-mapping treats an unreachable headless failure as its existing invariant
-rejection, preserving every committed V1 byte.
+`HeadlessProjectionLimitKind::ALL` orders simultaneously available limit facts.
+Computed and geometry counts exist before layout; semantic, hit, and scene
+counts become applicable only after negative and checked-arithmetic validation.
+Initialization has no operation anchor. A commit identifies a directly
+responsible operation when possible; derived failures may omit it. Every check
+precedes publication. Runtime-oracle wire V1 gains no enum: its unreachable
+headless failure maps to the existing invariant rejection, preserving its bytes.
 
 The experiment capacities are correctness inputs, not allocator-byte
 measurements or product budgets. `BUD-UI`, `BUD-INPUT`, `BUD-START`, `BUD-MEM`,
