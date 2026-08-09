@@ -38,9 +38,41 @@ impl ParsedFailureV1 {
     }
 }
 
+pub(super) struct ParsedFailurePartsV1 {
+    scope: FailureScopeV1,
+    transaction: TransactionIdV1,
+    operation: Option<OperationIdV1>,
+    kind: FailureFingerprintKindV1,
+    location: FingerprintLocationV1,
+    field: FingerprintFieldV1,
+    expected: FingerprintSummaryV1,
+    observed: FingerprintSummaryV1,
+    line: u32,
+}
+
+impl ParsedFailurePartsV1 {
+    pub(super) const fn scope(&self) -> FailureScopeV1 {
+        self.scope
+    }
+
+    pub(super) const fn transaction(&self) -> TransactionIdV1 {
+        self.transaction
+    }
+
+    pub(super) const fn operation(&self) -> Option<OperationIdV1> {
+        self.operation
+    }
+}
+
 pub(super) fn parse_failure_v1(
     line: &ScannedLine<'_>,
 ) -> Result<ParsedFailureV1, ArtifactDecodeError> {
+    finish_failure_v1(parse_failure_parts_v1(line)?)
+}
+
+pub(super) fn parse_failure_parts_v1(
+    line: &ScannedLine<'_>,
+) -> Result<ParsedFailurePartsV1, ArtifactDecodeError> {
     let fields = line.text.split('|').collect::<Vec<_>>();
     let [
         "failure",
@@ -64,11 +96,36 @@ pub(super) fn parse_failure_v1(
     let field = parse_field(field, line.number)?;
     let expected = parse_summary(expected, line.number)?;
     let observed = parse_summary(observed, line.number)?;
-    if operation.is_some() && kind != FailureFingerprintKindV1::CandidateRejected {
-        return Err(invalid_fingerprint(line.number));
+    Ok(ParsedFailurePartsV1 {
+        scope,
+        transaction,
+        operation,
+        kind,
+        location,
+        field,
+        expected,
+        observed,
+        line: line.number,
+    })
+}
+
+pub(super) fn finish_failure_v1(
+    parts: ParsedFailurePartsV1,
+) -> Result<ParsedFailureV1, ArtifactDecodeError> {
+    let scope = parts.scope();
+    let transaction = parts.transaction();
+    let operation = parts.operation();
+    if operation.is_some() && parts.kind != FailureFingerprintKindV1::CandidateRejected {
+        return Err(invalid_fingerprint(parts.line));
     }
-    let fingerprint = FailureFingerprintV1::from_parts(kind, location, field, expected, observed)
-        .ok_or_else(|| invalid_fingerprint(line.number))?;
+    let fingerprint = FailureFingerprintV1::from_parts(
+        parts.kind,
+        parts.location,
+        parts.field,
+        parts.expected,
+        parts.observed,
+    )
+    .ok_or_else(|| invalid_fingerprint(parts.line))?;
     Ok(ParsedFailureV1 {
         scope,
         failure: ReplayFailureV1::new(transaction, operation, fingerprint),
