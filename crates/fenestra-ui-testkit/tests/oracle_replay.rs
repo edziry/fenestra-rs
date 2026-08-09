@@ -16,9 +16,9 @@ fn directed_replay_reports_publication_and_identity_lifecycle() {
     assert_eq!(report.publication_count(), 7);
     assert_eq!(report.noop_count(), 1);
     assert_eq!(report.final_generation(), 7);
-    assert!(report.identity().preserved() > 0);
-    assert!(report.identity().retired() > 0);
-    assert!(report.identity().fresh() > 0);
+    assert_eq!(report.identity().preserved(), 116);
+    assert_eq!(report.identity().retired(), 5);
+    assert_eq!(report.identity().fresh(), 4);
     assert_eq!(report.identity().alias_free_snapshots(), 9);
 }
 
