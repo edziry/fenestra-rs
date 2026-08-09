@@ -1,7 +1,8 @@
 use fenestra_ui_testkit::prototype::{
-    GeneratedCaseV1, GeneratorConfigV1, OperationIdV1, ReducerConfigV1, ReducerErrorKind,
-    ReductionCompletionV1, ReplayFailureV1, RuntimeOracleFixtureV1, SeedV1, TraceFaultV1,
-    generate_case_v1, reduce_failure_case_v1, replay_case_with_fault_v1,
+    CaseDecodeContextV1, FingerprintSummaryV1, GeneratedCaseV1, GeneratorConfigV1, OperationIdV1,
+    ReducerConfigV1, ReducerErrorKind, ReductionCompletionV1, ReplayFailureV1,
+    RuntimeOracleFixtureV1, SeedV1, TraceFaultV1, decode_case_v1, generate_case_v1,
+    reduce_failure_case_v1, replay_case_with_fault_v1,
 };
 
 #[test]
@@ -115,6 +116,81 @@ fn reducer_configuration_is_closed_and_privacy_safe() {
             "runtime oracle reduction failed: InvalidConfiguration"
         );
     }
+}
+
+#[test]
+fn reducer_rejects_a_smaller_candidate_with_a_different_failure() {
+    let (fixture, original, fault, _) = directed_failure();
+    let context = || {
+        CaseDecodeContextV1::new(
+            original.fixture_revision(),
+            original.config(),
+            original.seed(),
+        )
+    };
+    let target_case = decode_case_v1(
+        concat!(
+            "tx|2|2\n",
+            "op|3|insert|root/r:1|9|2\n",
+            "op|4|move|root/r:1|9|1\n",
+        )
+        .as_bytes(),
+        context(),
+    )
+    .expect("target case should decode");
+    let smaller_case = decode_case_v1(
+        concat!(
+            "tx|2|2\n",
+            "op|3|insert|root/r:1|9|2\n",
+            "op|4|move|root/r:1|9|0\n",
+        )
+        .as_bytes(),
+        context(),
+    )
+    .expect("smaller candidate should decode");
+    let target_trace = replay_case_with_fault_v1(&fixture, &target_case, fault)
+        .expect("target case should produce a terminal trace");
+    let target = target_trace
+        .failure()
+        .expect("target case should fail")
+        .clone();
+    let smaller_trace = replay_case_with_fault_v1(&fixture, &smaller_case, fault)
+        .expect("smaller candidate should produce a terminal trace");
+    let different = smaller_trace
+        .failure()
+        .expect("smaller candidate should fail");
+
+    assert_eq!(different.transaction(), target.transaction());
+    assert_eq!(different.operation(), target.operation());
+    assert_eq!(
+        target.fingerprint().expected(),
+        &FingerprintSummaryV1::Keys(vec![7, 9, 8])
+    );
+    assert_eq!(
+        target.fingerprint().observed(),
+        &FingerprintSummaryV1::Keys(vec![7, 8, 9])
+    );
+    assert_eq!(
+        different.fingerprint().expected(),
+        &FingerprintSummaryV1::Keys(vec![9, 7, 8])
+    );
+    assert_eq!(
+        different.fingerprint().observed(),
+        target.fingerprint().observed()
+    );
+    assert_ne!(different, &target);
+
+    let reduced = reduce_failure_case_v1(
+        &fixture,
+        &target_case,
+        fault,
+        &target,
+        ReducerConfigV1::new(4_096),
+    )
+    .expect("target case should reduce");
+    assert_eq!(reduced.minimized_case(), &target_case);
+    assert_eq!(reduced.used_evaluations(), 24);
+    assert_eq!(reduced.completion(), ReductionCompletionV1::FixedPoint);
 }
 
 fn directed_failure() -> (

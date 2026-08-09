@@ -10,7 +10,12 @@ const KNOWN_ARTIFACT: &[u8] = include_bytes!("artifacts/known-move-omission-v1.t
 #[test]
 fn committed_move_omission_artifact_satisfies_the_v1_contract() {
     assert!(KNOWN_ARTIFACT.is_ascii());
-    assert!(KNOWN_ARTIFACT.len() <= 512 * 1_024);
+    assert_eq!(KNOWN_ARTIFACT.len(), 1_741);
+    assert_eq!(
+        KNOWN_ARTIFACT.iter().filter(|byte| **byte == b'\n').count(),
+        69
+    );
+    assert_eq!(KNOWN_ARTIFACT.last(), Some(&b'\n'));
 
     let artifact =
         decode_failure_artifact_v1(KNOWN_ARTIFACT).expect("known artifact should decode");

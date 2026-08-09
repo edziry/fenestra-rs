@@ -4,6 +4,7 @@ mod decode_contract;
 mod decode_priority;
 mod fingerprint_trailing;
 mod grammar_priority;
+mod known;
 mod reference_priority;
 mod scanner;
 mod state;
