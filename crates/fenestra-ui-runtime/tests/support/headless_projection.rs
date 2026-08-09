@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use fenestra_ui_runtime::prototype::{
     CommittedRuntimeSnapshot, FragmentId, HeadlessRect, HeadlessSurface, NodeId, UiRuntime,
 };

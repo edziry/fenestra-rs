@@ -7,6 +7,10 @@ pub use spec::{
     HeadlessProjectionCapacity, HeadlessProjectionErrorKind, HeadlessProjectionLimitKind,
     HeadlessProjectionSpec, HeadlessSurface,
 };
-pub use view::{ComputedStyleView, HeadlessProjectionView};
+pub use types::{HeadlessPoint, HeadlessRect, HeadlessSemanticAction, HeadlessSemanticRole};
+pub use view::{
+    ComputedStyleView, HeadlessGeometryView, HeadlessHitRegionView, HeadlessProjectionView,
+    HeadlessSceneRectangleView, HeadlessSemanticView,
+};
 
 pub(crate) use types::{HeadlessProjectionState, HeadlessRuntimeConfig};

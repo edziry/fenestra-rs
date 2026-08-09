@@ -1,23 +1,33 @@
 use std::collections::HashSet;
 
 use fenestra_ui_ir::prototype::{
-    ChildFactory, PropertyId, PropertyValue, TemplateFactory, ValidatedConstruction,
+    ChildFactory, InputPolicy, PropertyId, PropertyValue, TemplateFactory, ValidatedConstruction,
     ValidatedStyleProgram, ValueType,
 };
 
 use super::types::{
-    ComputedProperty, ComputedStyleRecord, HeadlessProjectionState, HeadlessRuntimeConfig,
+    ComputedProperty, ComputedStyleRecord, GeometryRecord, HeadlessProjectionState,
+    HeadlessRuntimeConfig, HitRegionRecord, SceneRectangleRecord, SemanticRecord,
 };
 use super::{
-    HeadlessProjectionErrorKind, HeadlessProjectionLimitKind, HeadlessProjectionSpec,
-    HeadlessSurface,
+    HeadlessProjectionErrorKind, HeadlessProjectionLimitKind, HeadlessProjectionSpec, HeadlessRect,
+    HeadlessSemanticAction, HeadlessSemanticRole, HeadlessSurface,
 };
-use crate::runtime::state::RuntimeState;
+use crate::logical_tree::NodeId;
+use crate::runtime::state::{RuntimeNode, RuntimeState};
 
 #[derive(Clone, Copy)]
 struct AuthoredTemplate<'a> {
     factory: TemplateFactory<'a>,
     under_region: bool,
+}
+
+#[derive(Clone, Copy)]
+struct ProjectionFrame {
+    node: NodeId,
+    bounds: HeadlessRect,
+    clip: HeadlessRect,
+    visible: bool,
 }
 
 impl HeadlessRuntimeConfig {
@@ -63,13 +73,33 @@ impl RuntimeState {
             .tree
             .root()
             .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
+        let root_node = self
+            .tree
+            .value(root)
+            .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
+        let root_bounds = HeadlessRect::new(
+            0,
+            0,
+            scalar_property(root_node, config.spec.width())?,
+            scalar_property(root_node, config.spec.height())?,
+        );
+        let surface_bounds = HeadlessRect::new(0, 0, surface.width(), surface.height());
         let mut pending = Vec::with_capacity(node_count);
-        pending.push(root);
+        pending.push(ProjectionFrame {
+            node: root,
+            bounds: root_bounds,
+            clip: intersect(root_bounds, surface_bounds)?,
+            visible: bool_property(root_node, config.spec.visible())?,
+        });
         let mut computed_styles = Vec::with_capacity(node_count);
-        while let Some(node) = pending.pop() {
+        let mut geometry = Vec::with_capacity(node_count);
+        let mut semantics = Vec::with_capacity(1);
+        let mut hit_regions = Vec::with_capacity(node_count);
+        let mut scene_rectangles = Vec::with_capacity(node_count);
+        while let Some(frame) = pending.pop() {
             let stored = self
                 .tree
-                .value(node)
+                .value(frame.node)
                 .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
             let properties = stored
                 .properties
@@ -79,21 +109,82 @@ impl RuntimeState {
                     value: property.value.clone(),
                 })
                 .collect();
-            computed_styles.push(ComputedStyleRecord { node, properties });
+            computed_styles.push(ComputedStyleRecord {
+                node: frame.node,
+                properties,
+            });
+            geometry.push(GeometryRecord {
+                node: frame.node,
+                bounds: frame.bounds,
+                clip: frame.clip,
+            });
+
+            if frame.visible && frame.clip.is_non_empty() {
+                if stored.template == config.spec.semantic_template() {
+                    semantics.push(SemanticRecord {
+                        node: frame.node,
+                        role: HeadlessSemanticRole::Control,
+                        label: config.spec.semantic_label(),
+                        action: HeadlessSemanticAction::Activate,
+                    });
+                }
+                if input_property(stored, config.spec.input())? == InputPolicy::Accept {
+                    hit_regions.push(HitRegionRecord {
+                        node: frame.node,
+                        clip: frame.clip,
+                    });
+                }
+                scene_rectangles.push(SceneRectangleRecord {
+                    node: frame.node,
+                    rectangle: frame.clip,
+                    color: color_property(stored, config.spec.color())?,
+                });
+            }
 
             let children = self
                 .tree
-                .children(node)
+                .children(frame.node)
                 .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
-            pending.extend(children.iter().rev().copied());
+            let mut cursor = frame.bounds.y();
+            let mut child_frames = Vec::with_capacity(children.len());
+            for child in children {
+                if self.tree.parent(*child) != Some(frame.node) {
+                    return Err(HeadlessProjectionErrorKind::InvariantViolation);
+                }
+                let child_node = self
+                    .tree
+                    .value(*child)
+                    .ok_or(HeadlessProjectionErrorKind::InvariantViolation)?;
+                let height = scalar_property(child_node, config.spec.height())?;
+                let bounds = HeadlessRect::new(
+                    frame.bounds.x(),
+                    cursor,
+                    scalar_property(child_node, config.spec.width())?.min(frame.bounds.width()),
+                    height,
+                );
+                child_frames.push(ProjectionFrame {
+                    node: *child,
+                    bounds,
+                    clip: intersect(bounds, frame.clip)?,
+                    visible: frame.visible && bool_property(child_node, config.spec.visible())?,
+                });
+                cursor = cursor
+                    .checked_add(height)
+                    .ok_or(HeadlessProjectionErrorKind::ArithmeticExhausted)?;
+            }
+            pending.extend(child_frames.into_iter().rev());
         }
-        if computed_styles.len() != node_count {
+        if computed_styles.len() != node_count || geometry.len() != node_count {
             return Err(HeadlessProjectionErrorKind::InvariantViolation);
         }
 
         Ok(HeadlessProjectionState {
             surface,
             computed_styles,
+            geometry,
+            semantics,
+            hit_regions,
+            scene_rectangles,
         })
     }
 
@@ -109,6 +200,90 @@ impl RuntimeState {
         self.headless = Some(self.build_headless_projection(config, surface)?);
         Ok(())
     }
+}
+
+fn property(
+    node: &RuntimeNode,
+    property: PropertyId,
+) -> Result<&PropertyValue, HeadlessProjectionErrorKind> {
+    node.properties
+        .iter()
+        .find(|candidate| candidate.id == property)
+        .map(|candidate| &candidate.value)
+        .ok_or(HeadlessProjectionErrorKind::InvariantViolation)
+}
+
+fn scalar_property(
+    node: &RuntimeNode,
+    property_id: PropertyId,
+) -> Result<i32, HeadlessProjectionErrorKind> {
+    match property(node, property_id)? {
+        PropertyValue::ScalarI32(value) => Ok(*value),
+        _ => Err(HeadlessProjectionErrorKind::InvariantViolation),
+    }
+}
+
+fn bool_property(
+    node: &RuntimeNode,
+    property_id: PropertyId,
+) -> Result<bool, HeadlessProjectionErrorKind> {
+    match property(node, property_id)? {
+        PropertyValue::Bool(value) => Ok(*value),
+        _ => Err(HeadlessProjectionErrorKind::InvariantViolation),
+    }
+}
+
+fn color_property(
+    node: &RuntimeNode,
+    property_id: PropertyId,
+) -> Result<[u8; 4], HeadlessProjectionErrorKind> {
+    match property(node, property_id)? {
+        PropertyValue::Rgba8(value) => Ok(*value),
+        _ => Err(HeadlessProjectionErrorKind::InvariantViolation),
+    }
+}
+
+fn input_property(
+    node: &RuntimeNode,
+    property_id: PropertyId,
+) -> Result<InputPolicy, HeadlessProjectionErrorKind> {
+    match property(node, property_id)? {
+        PropertyValue::InputPolicy(value) => Ok(*value),
+        _ => Err(HeadlessProjectionErrorKind::InvariantViolation),
+    }
+}
+
+fn intersect(
+    first: HeadlessRect,
+    second: HeadlessRect,
+) -> Result<HeadlessRect, HeadlessProjectionErrorKind> {
+    let x = first.x().max(second.x());
+    let y = first.y().max(second.y());
+    let right =
+        rectangle_end(first.x(), first.width())?.min(rectangle_end(second.x(), second.width())?);
+    let bottom =
+        rectangle_end(first.y(), first.height())?.min(rectangle_end(second.y(), second.height())?);
+    let width = if right <= x {
+        0
+    } else {
+        right
+            .checked_sub(x)
+            .ok_or(HeadlessProjectionErrorKind::ArithmeticExhausted)?
+    };
+    let height = if bottom <= y {
+        0
+    } else {
+        bottom
+            .checked_sub(y)
+            .ok_or(HeadlessProjectionErrorKind::ArithmeticExhausted)?
+    };
+    Ok(HeadlessRect::new(x, y, width, height))
+}
+
+fn rectangle_end(origin: i32, extent: i32) -> Result<i32, HeadlessProjectionErrorKind> {
+    origin
+        .checked_add(extent)
+        .ok_or(HeadlessProjectionErrorKind::ArithmeticExhausted)
 }
 
 fn validate_specification(
