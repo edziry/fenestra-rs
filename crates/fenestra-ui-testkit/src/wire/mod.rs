@@ -14,3 +14,4 @@ pub use error::{
     ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactEncodeError, ArtifactLimitKind,
     ArtifactVerificationError, ArtifactVerificationErrorKind, CountKind, SectionKind, VersionKind,
 };
+pub(crate) use path::write_node_path;

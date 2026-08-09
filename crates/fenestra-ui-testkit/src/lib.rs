@@ -42,6 +42,7 @@ pub mod prototype {
     pub use crate::fixture::{HarnessLimitsV1, ReplayConfigV1, RuntimeOracleFixtureV1};
     pub use crate::generate::generate_case_v1;
     pub use crate::headless::{
+        HeadlessArtifactEncodeErrorKindV1, HeadlessArtifactEncodeErrorV1, HeadlessArtifactV1,
         HeadlessCallbackReportV1, HeadlessFailureCauseV1, HeadlessFixtureV1, HeadlessInputKindV1,
         HeadlessMismatchFieldV1, HeadlessMismatchKindV1, HeadlessMismatchLocationV1,
         HeadlessMismatchV1, HeadlessOracleV1, HeadlessOutcomeV1, HeadlessPlatformErrorKindV1,
@@ -53,9 +54,9 @@ pub mod prototype {
         HeadlessTraceStageV1, HeadlessTraceV1, NormalizedHeadlessComputedStyleV1,
         NormalizedHeadlessGeometryV1, NormalizedHeadlessHitRegionV1,
         NormalizedHeadlessProjectionV1, NormalizedHeadlessSceneRectangleV1,
-        NormalizedHeadlessSemanticV1, ObservedHeadlessProjectionV1, compare_headless_projection_v1,
-        headless_frame_resource_v1, inject_headless_projection_fault_v1,
-        observe_headless_projection_v1, run_headless_spine_v1,
+        NormalizedHeadlessSemanticV1, ObservedHeadlessProjectionV1, build_headless_artifact_v1,
+        compare_headless_projection_v1, encode_headless_artifact_v1, headless_frame_resource_v1,
+        inject_headless_projection_fault_v1, observe_headless_projection_v1, run_headless_spine_v1,
     };
     pub use crate::identity::IdentitySummaryV1;
     pub use crate::model::clean_rebuild_v1;

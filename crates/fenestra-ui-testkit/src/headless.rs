@@ -1,3 +1,4 @@
+mod artifact;
 mod fixture;
 mod oracle;
 mod platform;
@@ -5,6 +6,10 @@ mod renderer;
 mod runner;
 mod trace;
 
+pub use artifact::{
+    HeadlessArtifactEncodeErrorKindV1, HeadlessArtifactEncodeErrorV1, HeadlessArtifactV1,
+    build_headless_artifact_v1, encode_headless_artifact_v1,
+};
 pub use fixture::HeadlessFixtureV1;
 pub use oracle::{
     HeadlessMismatchFieldV1, HeadlessMismatchKindV1, HeadlessMismatchLocationV1,

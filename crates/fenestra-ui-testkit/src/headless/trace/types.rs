@@ -138,7 +138,7 @@ pub struct HeadlessTraceProjectionCountsV1 {
 }
 
 impl HeadlessTraceProjectionCountsV1 {
-    pub(super) const fn new(
+    pub(in crate::headless) const fn new(
         computed_styles: usize,
         geometries: usize,
         semantics: usize,
