@@ -296,19 +296,21 @@ alternative I1 through I4. Full reconstruction remains available.
 ## Narrow reference model
 
 WU-0004 tests use a small clean reconstruction with ordinary maps and vectors.
-After every step it starts from `ValidatedConstruction` plus the desired
-semantic property and keyed-region maps, reconstructs without calling runtime
-mutators or its coalescer, and compares normalized component, template,
-property, child order, fragment descriptor, key order, and member structure with
+After every step it starts from `ValidatedConstruction` plus fixture-scoped
+desired maps for the exercised root property, keyed region, and keyed member
+values. It reconstructs without calling runtime mutators or its coalescer and
+compares normalized component, template, every declared property, child order,
+fragment descriptor, key order, member structure, and global live counts with
 the runtime. Physical arena coordinates are excluded from normalized equality;
-a separate identity model checks survival, retirement, and reinsertion.
+explicit identity assertions separately check survival, retirement, and
+reinsertion.
 
 The model is deliberately local to this unit. WU-0005 generalizes clean
 reconstruction into reusable generated sequences, seeds, traces, persisted
 failure artifacts, and minimization. WU-0004 does not claim the full projection
 or EXP-0001 oracle.
 
-## Tests written before behavior
+## Required executable evidence
 
 1. Initialization materializes defaults, overrides, static children, initial
    keys, nested factories, and distinct fragment identities.
@@ -382,7 +384,9 @@ Workspace tests, dependency direction, `publish = false`, no new dependencies,
 `forbid(unsafe_code)`, ASCII, diff cleanliness, and the 400-line file limit are
 also required. Windows CI must pass before any cross-platform claim.
 
-Exit: every direct and keyed mutation route produces one validated typed log
-and either one atomic committed logical generation or no publication. Passing
-does not establish projection correctness, performance, reentrancy, scheduling,
-rendering, native behavior, or a feasibility gate.
+Exit: every successful non-noop direct or keyed mutation route returns one
+validated typed log and publishes exactly one atomic logical generation. A true
+no-op returns an empty receipt with the same generation, and every failed route
+publishes neither a log nor a generation. Passing does not establish projection
+correctness, performance, reentrancy, scheduling, rendering, native behavior,
+or a feasibility gate.
