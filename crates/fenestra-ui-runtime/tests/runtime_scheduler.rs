@@ -123,7 +123,7 @@ fn commits_before_frame_ready_keep_one_request_for_the_latest_generation() {
     let mut scheduler = scheduler();
     let root = scheduler.committed().root();
 
-    for (tick, width, generation) in [(10, 130, 1), (20, 140, 2), (30, 150, 3)] {
+    for (tick, width, generation) in [(10, 130, 1), (14, 140, 2), (18, 150, 3)] {
         let mut transaction = scheduler.begin_transaction();
         transaction
             .set_property(root, WIDTH, PropertyValue::ScalarI32(width))
@@ -165,5 +165,5 @@ fn commits_before_frame_ready_keep_one_request_for_the_latest_generation() {
     assert_eq!(visual.items(), 1);
     assert_eq!(visual.accounted_bytes(), 40);
     assert_eq!(visual.earliest_tick(), Some(SchedulerTick::new(10)));
-    assert_eq!(visual.latest_tick(), Some(SchedulerTick::new(30)));
+    assert_eq!(visual.latest_tick(), Some(SchedulerTick::new(18)));
 }
