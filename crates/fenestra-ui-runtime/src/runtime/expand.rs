@@ -8,7 +8,9 @@ use super::capacity::RuntimeCapacity;
 use super::change::{StateEditError, StructuralTracker};
 use super::error::CapacityKind;
 use super::fragment::{Fragment, FragmentId, KeyedMember};
-use super::headless::HeadlessRuntimeConfig;
+use super::headless::{
+    HeadlessProjectionErrorKind, HeadlessProjectionLimitKind, HeadlessRuntimeConfig,
+};
 use super::mutation::ManifestItem;
 use super::state::{ChildGroup, PropertySlot, RuntimeNode, RuntimeState};
 
@@ -31,6 +33,11 @@ impl<'a> ExpansionContext<'a> {
 
     pub(crate) const fn construction(self) -> &'a ValidatedConstruction {
         self.construction
+    }
+
+    pub(crate) fn computed_style_capacity(self) -> Option<usize> {
+        self.headless
+            .map(HeadlessRuntimeConfig::computed_style_capacity)
     }
 
     fn materialized_value(
@@ -164,14 +171,25 @@ impl RuntimeState {
         &self,
         footprint: FactoryFootprint,
         capacity: RuntimeCapacity,
+        expansion: ExpansionContext<'_>,
         structural: &mut StructuralTracker,
     ) -> Result<(), StateEditError> {
         let created = footprint.structural_count();
         if created.overflowed || created.value > structural.remaining() {
             return Err(StateEditError::Capacity(CapacityKind::StructuralChanges));
         }
-        structural.reserve(created.value)?;
-        self.check_live_footprint(footprint, capacity)
+        self.check_live_footprint(footprint, capacity)?;
+        if expansion
+            .computed_style_capacity()
+            .is_some_and(|limit| footprint.nodes.exceeds(self.tree.len(), limit))
+        {
+            return Err(StateEditError::Headless(
+                HeadlessProjectionErrorKind::CapacityExceeded(
+                    HeadlessProjectionLimitKind::ComputedStyles,
+                ),
+            ));
+        }
+        structural.reserve(created.value)
     }
 
     fn check_live_footprint(

@@ -21,8 +21,8 @@ pub use error::{
 };
 pub use fragment::FragmentId;
 pub use headless::{
-    ComputedStyleView, HeadlessProjectionCapacity, HeadlessProjectionSpec, HeadlessProjectionView,
-    HeadlessSurface,
+    ComputedStyleView, HeadlessProjectionCapacity, HeadlessProjectionErrorKind,
+    HeadlessProjectionLimitKind, HeadlessProjectionSpec, HeadlessProjectionView, HeadlessSurface,
 };
 pub use mutation::{
     KeyInsertView, KeyMoveView, KeyRemoveView, ManifestEntry, ManifestIter, MutationIter,

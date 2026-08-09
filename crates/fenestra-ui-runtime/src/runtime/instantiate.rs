@@ -63,10 +63,8 @@ impl RuntimeState {
                 RuntimeInitializationError::new(RuntimeInitializationErrorKind::InvariantViolation)
             })?;
             state.headless = Some(state.build_headless_projection(config, surface).map_err(
-                |()| {
-                    RuntimeInitializationError::new(
-                        RuntimeInitializationErrorKind::InvariantViolation,
-                    )
+                |kind| {
+                    RuntimeInitializationError::new(RuntimeInitializationErrorKind::Headless(kind))
                 },
             )?);
         }
@@ -78,6 +76,9 @@ impl RuntimeState {
             StateEditError::Capacity(kind) => RuntimeInitializationError::new(
                 RuntimeInitializationErrorKind::CapacityExceeded(kind),
             ),
+            StateEditError::Headless(kind) => {
+                RuntimeInitializationError::new(RuntimeInitializationErrorKind::Headless(kind))
+            }
             StateEditError::Invariant => {
                 RuntimeInitializationError::new(RuntimeInitializationErrorKind::InvariantViolation)
             }

@@ -36,7 +36,7 @@ impl RuntimeState {
             .ok_or(StateEditError::Invariant)?
             .repeat_body();
         let footprint = Self::factory_footprint(repeat_body);
-        self.preflight_created(footprint, capacity, structural)?;
+        self.preflight_created(footprint, capacity, expansion, structural)?;
         let mut manifest = Vec::with_capacity(footprint.structural()?);
         let value = self.build_expanded_node(repeat_body, expansion)?;
         let root = self

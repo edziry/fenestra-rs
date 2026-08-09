@@ -289,6 +289,9 @@ impl DraftApplication<'_> {
                 TransactionErrorKind::CapacityExceeded(kind),
                 Some(operation_index),
             ),
+            StateEditError::Headless(kind) => {
+                TransactionError::new(TransactionErrorKind::Headless(kind), Some(operation_index))
+            }
             StateEditError::Invariant => {
                 TransactionError::new(TransactionErrorKind::InvariantViolation, None)
             }

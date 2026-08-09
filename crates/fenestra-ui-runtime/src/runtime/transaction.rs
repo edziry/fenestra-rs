@@ -12,7 +12,8 @@ use super::capacity::RuntimeCapacity;
 pub(super) use super::commit_control::CommitTestHook;
 use super::commit_control::{CommitCheckpoint, CommitControl};
 use super::error::{
-    CapacityKind, RuntimeInitializationError, TransactionError, TransactionErrorKind,
+    CapacityKind, RuntimeInitializationError, RuntimeInitializationErrorKind, TransactionError,
+    TransactionErrorKind,
 };
 use super::fragment::FragmentId;
 use super::headless::{HeadlessProjectionSpec, HeadlessRuntimeConfig, HeadlessSurface};
@@ -174,7 +175,9 @@ impl UiRuntime {
         capacity: RuntimeCapacity,
     ) -> Result<Self, RuntimeInitializationError> {
         let construction = style.construction().clone();
-        let headless = HeadlessRuntimeConfig::new(style, spec);
+        let headless = HeadlessRuntimeConfig::new(style, spec, surface).map_err(|kind| {
+            RuntimeInitializationError::new(RuntimeInitializationErrorKind::Headless(kind))
+        })?;
         let state = RuntimeState::initialize_headless(&construction, capacity, &headless, surface)?;
         Ok(Self {
             construction,
@@ -247,9 +250,11 @@ impl UiRuntime {
         }
 
         if let Some(headless) = &self.headless {
-            draft.rebuild_headless_projection(headless).map_err(|()| {
-                TransactionError::new(TransactionErrorKind::InvariantViolation, None)
-            })?;
+            draft
+                .rebuild_headless_projection(headless)
+                .map_err(|kind| {
+                    TransactionError::new(TransactionErrorKind::Headless(kind), None)
+                })?;
         }
 
         self.retired.retain(|state| state.strong_count() != 0);

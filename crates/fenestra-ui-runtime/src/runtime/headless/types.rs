@@ -9,12 +9,6 @@ pub(crate) struct HeadlessRuntimeConfig {
     pub(super) spec: HeadlessProjectionSpec,
 }
 
-impl HeadlessRuntimeConfig {
-    pub(crate) const fn new(style: ValidatedStyleProgram, spec: HeadlessProjectionSpec) -> Self {
-        Self { style, spec }
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct HeadlessProjectionState {
     pub(super) surface: HeadlessSurface,

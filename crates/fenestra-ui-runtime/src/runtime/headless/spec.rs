@@ -1,5 +1,52 @@
 use fenestra_ui_ir::prototype::{PropertyId, TemplateNodeId};
 
+/// Bounded headless projection collections in deterministic diagnostic order.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HeadlessProjectionLimitKind {
+    /// Materialized computed-style records.
+    ComputedStyles,
+    /// Materialized geometry records.
+    Geometry,
+    /// Materialized semantic records.
+    Semantics,
+    /// Materialized hit regions.
+    HitRegions,
+    /// Materialized scene rectangles.
+    SceneRectangles,
+}
+
+impl HeadlessProjectionLimitKind {
+    /// All projection limits in deterministic tie-break order.
+    pub const ALL: [Self; 5] = [
+        Self::ComputedStyles,
+        Self::Geometry,
+        Self::Semantics,
+        Self::HitRegions,
+        Self::SceneRectangles,
+    ];
+}
+
+/// Closed failure taxonomy for provisional headless projection work.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HeadlessProjectionErrorKind {
+    /// A named template or component-local property does not exist.
+    MissingSpecificationTargetOrProperty,
+    /// A named property does not have the required closed value type.
+    PropertyTypeMismatch,
+    /// The semantic template is repeated or belongs to a structural region.
+    InvalidSemanticTemplate,
+    /// A surface extent is negative.
+    InvalidSurface,
+    /// A materialized projection collection would exceed its bound.
+    CapacityExceeded(HeadlessProjectionLimitKind),
+    /// Materialized geometry contains a negative dimension.
+    NegativeGeometry,
+    /// Checked projection arithmetic cannot produce a result.
+    ArithmeticExhausted,
+    /// Projection records violate an internal invariant.
+    InvariantViolation,
+}
+
 /// Inclusive bounds for one provisional headless projection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HeadlessProjectionCapacity {
