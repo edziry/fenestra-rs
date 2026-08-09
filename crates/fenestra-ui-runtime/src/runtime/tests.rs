@@ -1,11 +1,11 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use fenestra_ui_ir::prototype::{
-    ComponentSchema, ComponentTypeId, ConstructionProgram, InvalidationClass, InvalidationSet,
-    PropertyId, PropertySchema, PropertyValue, SUPPORTED_CONSTRUCTION_FORMAT,
-    SUPPORTED_SCHEMA_FORMAT, SchemaManifest, SchemaNamespace, SchemaRevision, SourceSpan,
-    TemplateNode, TemplateNodeId, ValidationLimits, ValueType, validate_construction,
-    validate_schema,
+    ChildSlot, ComponentSchema, ComponentTypeId, ConstructionProgram, InitialKey,
+    InvalidationClass, InvalidationSet, PropertyId, PropertySchema, PropertyValue,
+    SUPPORTED_CONSTRUCTION_FORMAT, SUPPORTED_SCHEMA_FORMAT, SchemaManifest, SchemaNamespace,
+    SchemaRevision, SourceSpan, StructuralRegion, StructuralRegionId, TemplateNode, TemplateNodeId,
+    ValidationLimits, ValueType, validate_construction, validate_schema,
 };
 
 use super::capacity::RuntimeCapacity;
@@ -14,6 +14,9 @@ use super::transaction::{CommitTestHook, UiRuntime};
 
 const COMPONENT: ComponentTypeId = ComponentTypeId::new(0);
 const PROPERTY: PropertyId = PropertyId::new(0);
+const ROOT_TEMPLATE: TemplateNodeId = TemplateNodeId::new(0);
+const MEMBER_TEMPLATE: TemplateNodeId = TemplateNodeId::new(1);
+const REGION: StructuralRegionId = StructuralRegionId::new(0);
 
 fn runtime(retained_generations: usize) -> UiRuntime {
     let span = SourceSpan::synthetic();
@@ -40,14 +43,24 @@ fn runtime(retained_generations: usize) -> UiRuntime {
         SUPPORTED_CONSTRUCTION_FORMAT,
         namespace,
         revision,
-        vec![TemplateNode::new(
-            TemplateNodeId::new(0),
-            COMPONENT,
-            Vec::new(),
-            Vec::new(),
+        vec![
+            TemplateNode::new(
+                ROOT_TEMPLATE,
+                COMPONENT,
+                Vec::new(),
+                vec![ChildSlot::region(REGION, span)],
+                span,
+            ),
+            TemplateNode::new(MEMBER_TEMPLATE, COMPONENT, Vec::new(), Vec::new(), span),
+        ],
+        vec![StructuralRegion::new(
+            REGION,
+            ROOT_TEMPLATE,
+            MEMBER_TEMPLATE,
+            vec![InitialKey::new(7, span)],
+            InvalidationSet::from_class(InvalidationClass::Structure),
             span,
         )],
-        Vec::new(),
         span,
     );
     let ir_limits = ValidationLimits::new(4, 4, 4, 4, 4, 4, 4, 4, 4);
@@ -100,17 +113,26 @@ fn every_prepublication_unwind_preserves_the_exact_committed_state() {
 }
 
 #[test]
-fn injected_draft_corruption_is_rejected_without_publication() {
-    let mut runtime = runtime(4);
-    let before = runtime.committed();
-    let transaction = changed_transaction(&runtime, 10);
+fn every_injected_draft_corruption_is_rejected_without_publication() {
+    let hooks = [
+        CommitTestHook::CorruptPropertiesBeforeValidation,
+        CommitTestHook::CorruptTreeBeforeValidation,
+        CommitTestHook::CorruptFragmentBeforeValidation,
+    ];
+    for hook in hooks {
+        let mut runtime = runtime(4);
+        let before = runtime.committed();
+        let transaction = changed_transaction(&runtime, 10);
 
-    let error = runtime
-        .commit_with_test_hook(transaction, CommitTestHook::CorruptBeforeValidation)
-        .unwrap_err();
+        let error = runtime
+            .commit_with_test_hook(transaction, hook)
+            .unwrap_err();
 
-    assert_eq!(error.kind(), TransactionErrorKind::InvariantViolation);
-    assert!(before.shares_state_with(&runtime.committed()));
+        assert_eq!(error.kind(), TransactionErrorKind::InvariantViolation);
+        assert_eq!(error.operation_index(), None);
+        assert!(before.shares_state_with(&runtime.committed()));
+        assert_eq!(runtime.committed().generation().get(), 0);
+    }
 }
 
 #[test]
@@ -125,6 +147,7 @@ fn generation_exhaustion_is_checked_only_for_real_publication() {
     let transaction = changed_transaction(&runtime, 10);
     let error = runtime.commit(transaction).unwrap_err();
     assert_eq!(error.kind(), TransactionErrorKind::GenerationExhausted);
+    assert_eq!(error.operation_index(), None);
     assert_eq!(runtime.committed().generation().get(), u64::MAX);
 }
 
@@ -140,4 +163,5 @@ fn retained_generation_capacity_precedes_generation_exhaustion() {
         error.kind(),
         TransactionErrorKind::CapacityExceeded(CapacityKind::RetainedGenerations)
     );
+    assert_eq!(error.operation_index(), None);
 }
