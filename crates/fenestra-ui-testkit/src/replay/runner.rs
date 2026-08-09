@@ -1,7 +1,9 @@
 use fenestra_ui_ir::prototype::InvalidationSet;
 use fenestra_ui_runtime::prototype::{RuntimeInitializationError, UiRuntime};
 
-use super::commit::{CommitShapeV1, RejectionShapeV1, verify_commit_shape, verify_rejection_shape};
+use super::commit::{
+    CommitShapeV1, RejectionShapeV1, observe_after_verified_commit_v1, verify_rejection_shape,
+};
 use super::fault::FaultAdapterV1;
 use super::rejection::candidate_rejection_v1;
 use super::{ReplayReportV1, validate_case};
@@ -191,11 +193,13 @@ fn replay_step_v1(
         TraceOutcomeV1::Commit
     };
     let commit_shape = CommitShapeV1::observe(&base_snapshot, &after_snapshot, &receipt);
-    let expected_after = clean_rebuild_v1(fixture.construction(), &draft, limits)
-        .map_err(|error| error.at_transaction(transaction_id))?;
-    let observed_after =
-        observe_snapshot_indexed_v1(fixture.construction(), &after_snapshot, limits)
-            .map_err(|error| error.at_transaction(transaction_id))?;
+    let (expected_after, observed_after) = observe_after_verified_commit_v1(commit_shape, || {
+        let expected = clean_rebuild_v1(fixture.construction(), &draft, limits)?;
+        let observed =
+            observe_snapshot_indexed_v1(fixture.construction(), &after_snapshot, limits)?;
+        Ok((expected, observed))
+    })
+    .map_err(|error| error.at_transaction(transaction_id))?;
 
     if let Some(fingerprint) =
         compare_normalized_state_v1(&expected_after, observed_after.normalized())?
@@ -235,7 +239,6 @@ fn replay_step_v1(
             failure: ReplayFailureV1::new(transaction_id, None, fingerprint),
         });
     }
-    verify_commit_shape(commit_shape).map_err(|error| error.at_transaction(transaction_id))?;
     let event = committed_event(
         sequence,
         transaction,

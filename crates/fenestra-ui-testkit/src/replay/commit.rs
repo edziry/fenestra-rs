@@ -129,6 +129,14 @@ pub(super) fn verify_commit_shape(shape: CommitShapeV1) -> Result<bool, HarnessE
     Ok(true)
 }
 
+pub(super) fn observe_after_verified_commit_v1<T>(
+    shape: CommitShapeV1,
+    observe: impl FnOnce() -> Result<T, HarnessError>,
+) -> Result<T, HarnessError> {
+    verify_commit_shape(shape)?;
+    observe()
+}
+
 pub(super) fn verify_rejection_shape(shape: RejectionShapeV1) -> Result<(), HarnessError> {
     if !shape.same_state || shape.before_generation != shape.after_generation {
         return Err(trace_error());
