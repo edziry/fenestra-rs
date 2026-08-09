@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use fenestra_ui_ir::prototype::{
     IrValidationError, PropertyId, PropertyValue, SUPPORTED_STYLE_FORMAT, SchemaNamespace,
     SchemaRevision, SourceSpan, StyleAssignment, StyleFormatVersion, StyleProgram,
