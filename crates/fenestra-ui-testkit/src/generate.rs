@@ -1,6 +1,6 @@
 use crate::case::{
-    GeneratedCaseV1, GeneratorConfigV1, OperationIdV1, OperationV1, SeedV1, SemanticOperationV1,
-    TransactionIdV1, TransactionV1,
+    GeneratedCaseV1, GeneratorConfigV1, OperationIdV1, OperationV1, REGISTERED_FIXTURE_REVISION_V1,
+    SeedV1, SemanticOperationV1, TransactionIdV1, TransactionV1,
 };
 use crate::desired::DesiredStateV1;
 use crate::error::{GeneratorError, GeneratorErrorKind, HarnessErrorKind, HarnessLimitKind};
@@ -16,7 +16,6 @@ use catalog::{WordStreamV1, directed_prefix, value_catalog};
 
 const DIRECTED_TRANSACTIONS: u32 = 8;
 const DIRECTED_OPERATIONS: u32 = 10;
-const FIXTURE_REVISION: u32 = 1;
 const MIN_MAX_OPERATIONS: u32 = 2;
 const MIN_LIVE_MEMBERSHIPS: u32 = 8;
 
@@ -101,7 +100,7 @@ pub fn generate_case_v1(
         return Err(GeneratorError::limit(HarnessLimitKind::Operations));
     }
     Ok(GeneratedCaseV1::new(
-        FIXTURE_REVISION,
+        REGISTERED_FIXTURE_REVISION_V1,
         config,
         seed,
         transactions,

@@ -7,6 +7,7 @@ use fenestra_ui_runtime::prototype::{CommittedRuntimeSnapshot, FragmentId, NodeI
 
 use crate::error::{HarnessError, HarnessErrorKind, HarnessLimitKind};
 use crate::fixture::HarnessLimitsV1;
+use crate::identity::IdentityIndexV1;
 use crate::semantic::{
     FragmentPathV1, NodePathV1, NormalizedChildGroupV1, NormalizedFragmentV1, NormalizedMemberV1,
     NormalizedNodeV1, NormalizedPropertyV1, NormalizedStateV1,
@@ -36,12 +37,40 @@ enum ObserveWork {
     },
 }
 
+pub(crate) struct ObservedSnapshotV1 {
+    normalized: NormalizedStateV1,
+    identities: IdentityIndexV1,
+}
+
+impl ObservedSnapshotV1 {
+    pub(crate) fn normalized(&self) -> &NormalizedStateV1 {
+        &self.normalized
+    }
+
+    pub(crate) fn identities(&self) -> &IdentityIndexV1 {
+        &self.identities
+    }
+
+    fn into_normalized(self) -> NormalizedStateV1 {
+        self.normalized
+    }
+}
+
 /// Observes a committed runtime state through public queries only.
 pub fn observe_snapshot_v1(
     construction: &ValidatedConstruction,
     snapshot: &CommittedRuntimeSnapshot,
     limits: HarnessLimitsV1,
 ) -> Result<NormalizedStateV1, HarnessError> {
+    observe_snapshot_indexed_v1(construction, snapshot, limits)
+        .map(ObservedSnapshotV1::into_normalized)
+}
+
+pub(crate) fn observe_snapshot_indexed_v1(
+    construction: &ValidatedConstruction,
+    snapshot: &CommittedRuntimeSnapshot,
+    limits: HarnessLimitsV1,
+) -> Result<ObservedSnapshotV1, HarnessError> {
     let mut work = vec![ObserveWork::Node {
         path: NodePathV1::root(),
         parent_path: None,
@@ -53,6 +82,7 @@ pub fn observe_snapshot_v1(
     let mut fragments = Vec::new();
     let mut visited_nodes = HashSet::new();
     let mut visited_fragments = HashSet::new();
+    let mut identities = IdentityIndexV1::default();
     let mut property_slots = 0_usize;
     let mut memberships = 0_usize;
 
@@ -71,6 +101,7 @@ pub fn observe_snapshot_v1(
                 &mut work,
                 &mut nodes,
                 &mut visited_nodes,
+                &mut identities,
                 &mut property_slots,
                 &mut memberships,
                 path,
@@ -91,6 +122,7 @@ pub fn observe_snapshot_v1(
                 &mut work,
                 &mut fragments,
                 &mut visited_fragments,
+                &mut identities,
                 path,
                 fragment,
                 owner,
@@ -108,7 +140,10 @@ pub fn observe_snapshot_v1(
         return Err(state_mismatch());
     }
 
-    Ok(NormalizedStateV1::new(nodes, fragments))
+    Ok(ObservedSnapshotV1 {
+        normalized: NormalizedStateV1::new(nodes, fragments),
+        identities,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -119,6 +154,7 @@ fn observe_node(
     work: &mut Vec<ObserveWork>,
     nodes: &mut Vec<NormalizedNodeV1>,
     visited_nodes: &mut HashSet<NodeId>,
+    identities: &mut IdentityIndexV1,
     property_slots: &mut usize,
     memberships: &mut usize,
     path: NodePathV1,
@@ -128,7 +164,7 @@ fn observe_node(
     template: TemplateNodeId,
 ) -> Result<(), HarnessError> {
     ensure_path_depth(&path, limits)?;
-    if !visited_nodes.insert(node) {
+    if !visited_nodes.insert(node) || !identities.record_node(path.clone(), node) {
         return Err(state_mismatch());
     }
     ensure_next_count(
@@ -251,6 +287,7 @@ fn observe_fragment(
     work: &mut Vec<ObserveWork>,
     fragments: &mut Vec<NormalizedFragmentV1>,
     visited_fragments: &mut HashSet<FragmentId>,
+    identities: &mut IdentityIndexV1,
     path: FragmentPathV1,
     fragment: FragmentId,
     owner: NodeId,
@@ -259,7 +296,7 @@ fn observe_fragment(
     members: Vec<ObservedMember>,
 ) -> Result<(), HarnessError> {
     ensure_path_depth(path.owner(), limits)?;
-    if !visited_fragments.insert(fragment) {
+    if !visited_fragments.insert(fragment) || !identities.record_fragment(path.clone(), fragment) {
         return Err(state_mismatch());
     }
     ensure_next_count(

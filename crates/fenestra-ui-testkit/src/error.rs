@@ -1,6 +1,8 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::case::{OperationIdV1, TransactionIdV1};
+
 /// Bounded resource classes enforced by the V1 runtime-oracle harness.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HarnessLimitKind {
@@ -75,21 +77,55 @@ pub enum HarnessErrorKind {
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub struct HarnessError {
     kind: HarnessErrorKind,
+    transaction: Option<TransactionIdV1>,
+    operation: Option<OperationIdV1>,
 }
 
 impl HarnessError {
     pub(crate) const fn new(kind: HarnessErrorKind) -> Self {
-        Self { kind }
+        Self {
+            kind,
+            transaction: None,
+            operation: None,
+        }
     }
 
     pub(crate) const fn limit(kind: HarnessLimitKind) -> Self {
         Self::new(HarnessErrorKind::LimitExceeded(kind))
     }
 
+    pub(crate) const fn at_transaction(mut self, transaction: TransactionIdV1) -> Self {
+        self.transaction = Some(transaction);
+        self.operation = None;
+        self
+    }
+
+    pub(crate) const fn at_operation(
+        mut self,
+        transaction: TransactionIdV1,
+        operation: OperationIdV1,
+    ) -> Self {
+        self.transaction = Some(transaction);
+        self.operation = Some(operation);
+        self
+    }
+
     /// Returns the closed failure class without private runtime data.
     #[must_use]
     pub const fn kind(self) -> HarnessErrorKind {
         self.kind
+    }
+
+    /// Returns the semantic transaction location when one exists.
+    #[must_use]
+    pub const fn transaction(self) -> Option<TransactionIdV1> {
+        self.transaction
+    }
+
+    /// Returns the semantic operation location when one exists.
+    #[must_use]
+    pub const fn operation(self) -> Option<OperationIdV1> {
+        self.operation
     }
 }
 
@@ -98,6 +134,8 @@ impl fmt::Debug for HarnessError {
         formatter
             .debug_struct("HarnessError")
             .field("kind", &self.kind)
+            .field("transaction", &self.transaction)
+            .field("operation", &self.operation)
             .finish()
     }
 }

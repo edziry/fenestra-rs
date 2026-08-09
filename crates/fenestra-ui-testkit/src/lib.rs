@@ -9,8 +9,11 @@ mod desired;
 mod error;
 mod fixture;
 mod generate;
+mod identity;
 mod model;
 mod observe;
+mod replay;
+mod resolve;
 mod semantic;
 
 /// Unstable cross-crate surface used only by unpublished feasibility probes.
@@ -26,8 +29,10 @@ pub mod prototype {
     };
     pub use crate::fixture::{HarnessLimitsV1, ReplayConfigV1, RuntimeOracleFixtureV1};
     pub use crate::generate::generate_case_v1;
+    pub use crate::identity::IdentitySummaryV1;
     pub use crate::model::clean_rebuild_v1;
     pub use crate::observe::observe_snapshot_v1;
+    pub use crate::replay::{ReplayReportV1, replay_case_v1};
     pub use crate::semantic::{
         FragmentPathV1, NodePathV1, NormalizedChildGroupV1, NormalizedFragmentV1,
         NormalizedMemberV1, NormalizedNodeV1, NormalizedPropertyV1, NormalizedStateV1,

@@ -2,6 +2,8 @@ use fenestra_ui_ir::prototype::{PropertyId, PropertyValue};
 
 use crate::semantic::{FragmentPathV1, NodePathV1};
 
+pub(crate) const REGISTERED_FIXTURE_REVISION_V1: u32 = 1;
+
 /// Deterministic input to the V1 case generator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SeedV1(u64);
