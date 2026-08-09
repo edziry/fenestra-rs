@@ -1,7 +1,9 @@
 mod support;
 
 use fenestra_ui_ir::prototype::{PropertyId, PropertyValue};
-use fenestra_ui_runtime::prototype::{TransactionError, TransactionErrorKind, UiRuntime};
+use fenestra_ui_runtime::prototype::{
+    MutationRecordView, TransactionError, TransactionErrorKind, UiRuntime,
+};
 
 use support::{KEY, LIST, VALUE, WIDTH, capacity, construction};
 
@@ -197,6 +199,25 @@ fn stale_base_wins_before_invalid_operations() {
 }
 
 #[test]
+fn the_first_invalid_operation_wins_within_one_sequence() {
+    let mut runtime = UiRuntime::new(construction(), capacity()).unwrap();
+    let before = runtime.committed();
+    let root = before.root();
+    let list = before.fragment(root, LIST).unwrap();
+    let mut transaction = runtime.begin_transaction();
+    transaction
+        .set_property(root, PropertyId::new(u32::MAX), PropertyValue::Bool(false))
+        .unwrap();
+    transaction.remove_keyed(list, u64::MAX).unwrap();
+
+    assert_operation_error(
+        runtime.commit(transaction).unwrap_err(),
+        TransactionErrorKind::UnknownProperty,
+    );
+    assert!(before.shares_state_with(&runtime.committed()));
+}
+
+#[test]
 fn semantic_errors_win_before_apply_time_capacity() {
     let limits = capacity().with_live_nodes(6);
     let mut runtime = UiRuntime::new(construction(), limits).unwrap();
@@ -228,4 +249,34 @@ fn diagnostics_keep_values_and_physical_identities_private() {
     assert!(!display.contains("false"));
     assert_eq!(format!("{list:?}"), "FragmentId(..)");
     assert_eq!(error.operation_index(), Some(0));
+
+    let root = runtime.committed().root();
+    let mut property = runtime.begin_transaction();
+    property
+        .set_property(root, WIDTH, PropertyValue::ScalarI32(321))
+        .unwrap();
+    let property_receipt = runtime.commit(property).unwrap();
+    let property_record = property_receipt.mutations().next().unwrap();
+    let committed_debug = format!("{:?}", runtime.committed());
+    let receipt_debug = format!("{property_receipt:?}");
+    let record_debug = format!("{property_record:?}");
+    for output in [&committed_debug, &receipt_debug, &record_debug] {
+        assert!(!output.contains("321"));
+        assert!(!output.contains("arena"));
+        assert!(!output.contains("domain"));
+        assert!(!output.contains("slot"));
+    }
+
+    let mut insertion = runtime.begin_transaction();
+    insertion.insert_keyed(list, 99, 2).unwrap();
+    let insertion_receipt = runtime.commit(insertion).unwrap();
+    let Some(MutationRecordView::KeyInserted(insertion)) = insertion_receipt.mutations().next()
+    else {
+        panic!("insert should retain its typed view");
+    };
+    let manifest_debug = format!("{:?}", insertion.created().collect::<Vec<_>>());
+    assert!(!manifest_debug.contains("arena"));
+    assert!(!manifest_debug.contains("domain"));
+    assert!(!manifest_debug.contains("slot"));
+    assert_eq!(format!("{root:?}"), "NodeId(..)");
 }

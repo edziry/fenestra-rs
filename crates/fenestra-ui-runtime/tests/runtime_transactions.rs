@@ -86,6 +86,17 @@ fn direct_update_publishes_one_immutable_generation() {
     let before = runtime.committed();
     let root = before.root();
     let children = before.children(root).unwrap().to_vec();
+    let list = before.fragment(root, LIST).unwrap();
+    let empty = before.fragment(root, EMPTY_LIST).unwrap();
+    let members = before.keyed_members(list).unwrap().collect::<Vec<_>>();
+    let nested = members
+        .iter()
+        .map(|(_, member)| {
+            let fragment = before.fragment(*member, NESTED_LIST).unwrap();
+            let nested_member = before.keyed_member(fragment, NESTED_KEY).unwrap();
+            (*member, fragment, nested_member)
+        })
+        .collect::<Vec<_>>();
     let mut transaction = runtime.begin_transaction();
     transaction
         .set_property(root, WIDTH, PropertyValue::ScalarI32(240))
@@ -111,6 +122,19 @@ fn direct_update_publishes_one_immutable_generation() {
     assert_eq!(receipt.invalidation(), layout());
     assert_eq!(after.generation().get(), 1);
     assert_eq!(after.children(root), Some(children.as_slice()));
+    assert_eq!(after.fragment(root, LIST), Some(list));
+    assert_eq!(after.fragment(root, EMPTY_LIST), Some(empty));
+    assert_eq!(
+        after.keyed_members(list).unwrap().collect::<Vec<_>>(),
+        members
+    );
+    for (member, fragment, nested_member) in nested {
+        assert_eq!(after.fragment(member, NESTED_LIST), Some(fragment));
+        assert_eq!(
+            after.keyed_member(fragment, NESTED_KEY),
+            Some(nested_member)
+        );
+    }
     assert_eq!(
         before.property(root, WIDTH),
         Some(&PropertyValue::ScalarI32(120))

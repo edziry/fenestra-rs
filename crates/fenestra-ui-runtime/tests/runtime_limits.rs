@@ -167,6 +167,7 @@ fn operation_overflow_poisons_the_whole_transaction() {
         .set_property(root, WIDTH, PropertyValue::ScalarI32(250))
         .unwrap();
     drop(runtime.commit(winner).unwrap());
+    let committed_winner = runtime.committed();
 
     let error = runtime.commit(poisoned).unwrap_err();
     assert_eq!(
@@ -174,6 +175,15 @@ fn operation_overflow_poisons_the_whole_transaction() {
         TransactionErrorKind::CapacityExceeded(CapacityKind::Operations)
     );
     assert_eq!(error.operation_index(), Some(1));
+    assert!(committed_winner.shares_state_with(&runtime.committed()));
+    assert_eq!(
+        runtime.committed().generation(),
+        committed_winner.generation()
+    );
+    assert_eq!(
+        runtime.committed().property(root, WIDTH),
+        Some(&PropertyValue::ScalarI32(250))
+    );
 }
 
 #[test]
@@ -187,6 +197,7 @@ fn retained_generations_block_until_every_old_handle_is_released() {
         .set_property(root, WIDTH, PropertyValue::ScalarI32(200))
         .unwrap();
     let first_receipt = runtime.commit(first).unwrap();
+    let committed_first = runtime.committed();
 
     let mut blocked = runtime.begin_transaction();
     blocked
@@ -198,6 +209,15 @@ fn retained_generations_block_until_every_old_handle_is_released() {
         TransactionErrorKind::CapacityExceeded(CapacityKind::RetainedGenerations)
     );
     assert_eq!(error.operation_index(), None);
+    assert!(committed_first.shares_state_with(&runtime.committed()));
+    assert_eq!(
+        runtime.committed().generation(),
+        committed_first.generation()
+    );
+    assert_eq!(
+        runtime.committed().property(root, WIDTH),
+        Some(&PropertyValue::ScalarI32(200))
+    );
 
     drop(first_receipt);
     let mut still_blocked = runtime.begin_transaction();
@@ -210,6 +230,7 @@ fn retained_generations_block_until_every_old_handle_is_released() {
         TransactionErrorKind::CapacityExceeded(CapacityKind::RetainedGenerations)
     );
     assert_eq!(error.operation_index(), None);
+    assert!(committed_first.shares_state_with(&runtime.committed()));
 
     drop(generation_zero);
     let mut retry = runtime.begin_transaction();
@@ -233,6 +254,7 @@ fn a_receipt_alone_retains_its_previous_generation() {
         .set_property(root, WIDTH, PropertyValue::ScalarI32(200))
         .unwrap();
     let receipt = runtime.commit(first).unwrap();
+    let committed_first = runtime.committed();
 
     let mut blocked = runtime.begin_transaction();
     blocked
@@ -244,6 +266,15 @@ fn a_receipt_alone_retains_its_previous_generation() {
         TransactionErrorKind::CapacityExceeded(CapacityKind::RetainedGenerations)
     );
     assert_eq!(error.operation_index(), None);
+    assert!(committed_first.shares_state_with(&runtime.committed()));
+    assert_eq!(
+        runtime.committed().generation(),
+        committed_first.generation()
+    );
+    assert_eq!(
+        runtime.committed().property(root, WIDTH),
+        Some(&PropertyValue::ScalarI32(200))
+    );
 
     drop(receipt);
     let mut retry = runtime.begin_transaction();
@@ -264,6 +295,7 @@ fn old_transaction_bases_participate_in_the_retained_bound() {
         .set_property(root, WIDTH, PropertyValue::ScalarI32(200))
         .unwrap();
     drop(runtime.commit(first).unwrap());
+    let committed_first = runtime.committed();
 
     let mut blocked = runtime.begin_transaction();
     blocked
@@ -275,6 +307,11 @@ fn old_transaction_bases_participate_in_the_retained_bound() {
         TransactionErrorKind::CapacityExceeded(CapacityKind::RetainedGenerations)
     );
     assert_eq!(error.operation_index(), None);
+    assert!(committed_first.shares_state_with(&runtime.committed()));
+    assert_eq!(
+        runtime.committed().generation(),
+        committed_first.generation()
+    );
 
     drop(old_transaction);
     let mut retry = runtime.begin_transaction();
