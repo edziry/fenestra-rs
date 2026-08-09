@@ -10,7 +10,8 @@ const HEADER: &str = "fenestra-oracle-failure|1";
 const VERSIONS: &str =
     "versions|fixture|1|generator|1|case|1|state|1|trace|1|fingerprint|1|reducer|1";
 
-pub(super) fn encode_failure_artifact_v1(
+/// Encodes one typed V1 failure artifact in canonical bounded form without I/O.
+pub fn encode_failure_artifact_v1(
     artifact: &FailureArtifactV1,
 ) -> Result<Vec<u8>, ArtifactEncodeError> {
     let original = encode_case_v1(artifact.original_case())?;

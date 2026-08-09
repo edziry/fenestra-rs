@@ -12,9 +12,10 @@ use super::model::{
     ReductionCompletionV1,
 };
 
-pub(super) fn decode_failure_artifact_v1(
-    bytes: &[u8],
-) -> Result<FailureArtifactV1, ArtifactDecodeError> {
+/// Decodes one complete bounded V1 failure artifact structurally.
+///
+/// This does not verify fixture provenance, replay behavior, or reduction.
+pub fn decode_failure_artifact_v1(bytes: &[u8]) -> Result<FailureArtifactV1, ArtifactDecodeError> {
     let envelope = super::scan_envelope_v1(bytes)?;
     super::preflight::preflight_envelope_v1(&envelope)?;
     decode_envelope_v1(&envelope)
@@ -155,12 +156,12 @@ pub(super) fn parse_replay_config(
         return Err(malformed(line.number));
     };
     Ok(ArtifactReplayConfigV1::new([
-        parse_usize(operations, line.number)?,
-        parse_usize(structural, line.number)?,
-        parse_usize(nodes, line.number)?,
-        parse_usize(fragments, line.number)?,
-        parse_usize(properties, line.number)?,
-        parse_usize(retained, line.number)?,
+        parse_u32(operations, line.number)?,
+        parse_u32(structural, line.number)?,
+        parse_u32(nodes, line.number)?,
+        parse_u32(fragments, line.number)?,
+        parse_u32(properties, line.number)?,
+        parse_u32(retained, line.number)?,
     ]))
 }
 
@@ -297,10 +298,6 @@ pub(super) fn records_byte_count(lines: &[ScannedLine<'_>]) -> Result<usize, Art
             .checked_add(line.text.len() + 1)
             .ok_or_else(|| noncanonical(line.number))
     })
-}
-
-fn parse_usize(value: &str, line: u32) -> Result<usize, ArtifactDecodeError> {
-    usize::try_from(parse_u32(value, line)?).map_err(|_| noncanonical(line))
 }
 
 fn check_count(

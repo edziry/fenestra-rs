@@ -16,13 +16,11 @@ use super::error::{ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactLimitKi
 use super::scan::{ARTIFACT_BYTES_LIMIT, scan_lines};
 
 pub(super) use boundary::EnvelopeBoundariesV1;
-#[cfg(test)]
-use decode::decode_failure_artifact_v1;
-#[cfg(test)]
-use encode::encode_failure_artifact_v1;
-#[cfg(test)]
-use model::{
-    ArtifactFixtureMetadataV1, ArtifactReductionV1, FailureArtifactV1, ReductionCompletionV1,
+pub use decode::decode_failure_artifact_v1;
+pub use encode::encode_failure_artifact_v1;
+pub use model::{
+    ArtifactFixtureMetadataV1, ArtifactReductionV1, ArtifactReplayConfigV1, FailureArtifactV1,
+    ReductionCompletionV1,
 };
 
 pub(super) fn scan_envelope_v1(

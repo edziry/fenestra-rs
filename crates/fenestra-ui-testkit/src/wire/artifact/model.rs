@@ -1,3 +1,5 @@
+use std::fmt;
+
 use fenestra_ui_runtime::prototype::RuntimeCapacity;
 
 use crate::case::{GeneratedCaseV1, GeneratorConfigV1, SeedV1};
@@ -5,8 +7,9 @@ use crate::failure::ReplayFailureV1;
 use crate::fixture::ReplayConfigV1;
 use crate::trace::{TraceEventV1, TraceFaultV1};
 
+/// Declared fixture metadata retained by one decoded V1 failure artifact.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ArtifactFixtureMetadataV1 {
+pub struct ArtifactFixtureMetadataV1 {
     fixture_revision: u32,
     schema_format: u32,
     schema_namespace: u64,
@@ -31,42 +34,89 @@ impl ArtifactFixtureMetadataV1 {
         }
     }
 
-    pub(super) const fn fixture_revision(self) -> u32 {
+    /// Returns the declared runtime-oracle fixture revision.
+    #[must_use]
+    pub const fn fixture_revision(self) -> u32 {
         self.fixture_revision
     }
 
-    pub(super) const fn schema_format(self) -> u32 {
+    /// Returns the declared IR schema format.
+    #[must_use]
+    pub const fn schema_format(self) -> u32 {
         self.schema_format
     }
 
-    pub(super) const fn schema_namespace(self) -> u64 {
+    /// Returns the declared IR schema namespace.
+    #[must_use]
+    pub const fn schema_namespace(self) -> u64 {
         self.schema_namespace
     }
 
-    pub(super) const fn schema_revision(self) -> u32 {
+    /// Returns the declared IR schema revision.
+    #[must_use]
+    pub const fn schema_revision(self) -> u32 {
         self.schema_revision
     }
 
-    pub(super) const fn construction_format(self) -> u32 {
+    /// Returns the declared IR construction format.
+    #[must_use]
+    pub const fn construction_format(self) -> u32 {
         self.construction_format
     }
 }
 
+/// Runtime capacity fields retained in their platform-independent wire type.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ArtifactReplayConfigV1 {
-    fields: [usize; 6],
+pub struct ArtifactReplayConfigV1 {
+    fields: [u32; 6],
 }
 
 impl ArtifactReplayConfigV1 {
-    pub(super) const fn new(fields: [usize; 6]) -> Self {
+    pub(super) const fn new(fields: [u32; 6]) -> Self {
         Self { fields }
     }
 
-    pub(super) const fn fields(self) -> [usize; 6] {
+    pub(super) const fn fields(self) -> [u32; 6] {
         self.fields
     }
 
-    const fn runtime_capacity(self) -> RuntimeCapacity {
+    /// Returns the maximum operations staged in one runtime transaction.
+    #[must_use]
+    pub const fn operations(self) -> u32 {
+        self.fields[0]
+    }
+
+    /// Returns the maximum structural changes staged in one transaction.
+    #[must_use]
+    pub const fn structural_changes(self) -> u32 {
+        self.fields[1]
+    }
+
+    /// Returns the maximum live runtime nodes.
+    #[must_use]
+    pub const fn live_nodes(self) -> u32 {
+        self.fields[2]
+    }
+
+    /// Returns the maximum live runtime fragments.
+    #[must_use]
+    pub const fn live_fragments(self) -> u32 {
+        self.fields[3]
+    }
+
+    /// Returns the maximum live runtime property slots.
+    #[must_use]
+    pub const fn live_property_slots(self) -> u32 {
+        self.fields[4]
+    }
+
+    /// Returns the maximum retained runtime generations.
+    #[must_use]
+    pub const fn retained_generations(self) -> u32 {
+        self.fields[5]
+    }
+
+    fn runtime_capacity(self) -> Option<RuntimeCapacity> {
         let [
             operations,
             structural,
@@ -75,21 +125,30 @@ impl ArtifactReplayConfigV1 {
             properties,
             retained,
         ] = self.fields;
-        RuntimeCapacity::new(
-            operations, structural, nodes, fragments, properties, retained,
-        )
+        Some(RuntimeCapacity::new(
+            usize::try_from(operations).ok()?,
+            usize::try_from(structural).ok()?,
+            usize::try_from(nodes).ok()?,
+            usize::try_from(fragments).ok()?,
+            usize::try_from(properties).ok()?,
+            usize::try_from(retained).ok()?,
+        ))
     }
 }
 
 impl PartialEq<ReplayConfigV1> for ArtifactReplayConfigV1 {
     fn eq(&self, other: &ReplayConfigV1) -> bool {
-        self.runtime_capacity() == other.runtime_capacity()
+        self.runtime_capacity()
+            .is_some_and(|capacity| capacity == other.runtime_capacity())
     }
 }
 
+/// Completion status recorded by the deterministic V1 reducer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ReductionCompletionV1 {
+pub enum ReductionCompletionV1 {
+    /// No remaining V1 transform preserved the target fingerprint.
     FixedPoint,
+    /// The configured evaluation budget was consumed first.
     BudgetExhausted,
 }
 
@@ -102,8 +161,9 @@ impl ReductionCompletionV1 {
     }
 }
 
+/// Bounded reduction metadata retained by one V1 failure artifact.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ArtifactReductionV1 {
+pub struct ArtifactReductionV1 {
     max_evaluations: u32,
     used_evaluations: u32,
     completion: ReductionCompletionV1,
@@ -122,21 +182,31 @@ impl ArtifactReductionV1 {
         }
     }
 
-    pub(super) const fn max_evaluations(self) -> u32 {
+    /// Returns the configured maximum number of candidate evaluations.
+    #[must_use]
+    pub const fn max_evaluations(self) -> u32 {
         self.max_evaluations
     }
 
-    pub(super) const fn used_evaluations(self) -> u32 {
+    /// Returns the number of candidate evaluations consumed.
+    #[must_use]
+    pub const fn used_evaluations(self) -> u32 {
         self.used_evaluations
     }
 
-    pub(super) const fn completion(self) -> ReductionCompletionV1 {
+    /// Returns how the bounded reduction stopped.
+    #[must_use]
+    pub const fn completion(self) -> ReductionCompletionV1 {
         self.completion
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct FailureArtifactV1 {
+/// Structurally decoded, bounded, physical-identity-free V1 failure artifact.
+///
+/// Construction is private because decoding alone does not establish semantic
+/// provenance or replay reproducibility.
+#[derive(Clone, Eq, PartialEq)]
+pub struct FailureArtifactV1 {
     fixture: ArtifactFixtureMetadataV1,
     replay_config: ArtifactReplayConfigV1,
     generator_config: GeneratorConfigV1,
@@ -148,6 +218,32 @@ pub(super) struct FailureArtifactV1 {
     minimized_case: GeneratedCaseV1,
     minimized_failure: ReplayFailureV1,
     events: Vec<TraceEventV1>,
+}
+
+impl fmt::Debug for FailureArtifactV1 {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("FailureArtifactV1")
+            .field("fixture_revision", &self.fixture.fixture_revision())
+            .field(
+                "original_transaction_count",
+                &self.original_case.transactions().len(),
+            )
+            .field(
+                "original_operation_count",
+                &self.original_case.operation_count(),
+            )
+            .field(
+                "minimized_transaction_count",
+                &self.minimized_case.transactions().len(),
+            )
+            .field(
+                "minimized_operation_count",
+                &self.minimized_case.operation_count(),
+            )
+            .field("trace_event_count", &self.events.len())
+            .finish()
+    }
 }
 
 impl FailureArtifactV1 {
@@ -180,47 +276,69 @@ impl FailureArtifactV1 {
         }
     }
 
-    pub(super) const fn fixture(&self) -> ArtifactFixtureMetadataV1 {
+    /// Returns the retained declared fixture metadata.
+    #[must_use]
+    pub const fn fixture(&self) -> ArtifactFixtureMetadataV1 {
         self.fixture
     }
 
-    pub(super) const fn replay_config(&self) -> ArtifactReplayConfigV1 {
+    /// Returns the retained runtime replay capacity fields.
+    #[must_use]
+    pub const fn replay_config(&self) -> ArtifactReplayConfigV1 {
         self.replay_config
     }
 
-    pub(super) const fn generator_config(&self) -> GeneratorConfigV1 {
+    /// Returns the retained deterministic generator configuration.
+    #[must_use]
+    pub const fn generator_config(&self) -> GeneratorConfigV1 {
         self.generator_config
     }
 
-    pub(super) const fn seed(&self) -> SeedV1 {
+    /// Returns the retained deterministic generator seed.
+    #[must_use]
+    pub const fn seed(&self) -> SeedV1 {
         self.seed
     }
 
-    pub(super) const fn original_case(&self) -> &GeneratedCaseV1 {
+    /// Returns the exact decoded original case.
+    #[must_use]
+    pub const fn original_case(&self) -> &GeneratedCaseV1 {
         &self.original_case
     }
 
-    pub(super) const fn fault(&self) -> TraceFaultV1 {
+    /// Returns the closed injected-fault provenance.
+    #[must_use]
+    pub const fn fault(&self) -> TraceFaultV1 {
         self.fault
     }
 
-    pub(super) const fn original_failure(&self) -> &ReplayFailureV1 {
+    /// Returns the first failure retained for the original case.
+    #[must_use]
+    pub const fn original_failure(&self) -> &ReplayFailureV1 {
         &self.original_failure
     }
 
-    pub(super) const fn reduction(&self) -> ArtifactReductionV1 {
+    /// Returns the retained bounded-reduction metadata.
+    #[must_use]
+    pub const fn reduction(&self) -> ArtifactReductionV1 {
         self.reduction
     }
 
-    pub(super) const fn minimized_case(&self) -> &GeneratedCaseV1 {
+    /// Returns the exact decoded minimized case.
+    #[must_use]
+    pub const fn minimized_case(&self) -> &GeneratedCaseV1 {
         &self.minimized_case
     }
 
-    pub(super) const fn minimized_failure(&self) -> &ReplayFailureV1 {
+    /// Returns the first failure retained for the minimized case.
+    #[must_use]
+    pub const fn minimized_failure(&self) -> &ReplayFailureV1 {
         &self.minimized_failure
     }
 
-    pub(super) fn events(&self) -> &[TraceEventV1] {
+    /// Returns the bounded minimized logical trace events.
+    #[must_use]
+    pub fn events(&self) -> &[TraceEventV1] {
         &self.events
     }
 }

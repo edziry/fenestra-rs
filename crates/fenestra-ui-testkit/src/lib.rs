@@ -54,7 +54,10 @@ pub mod prototype {
         TraceOutcomeV1, TraceProvenanceV1, TraceTerminationV1,
     };
     pub use crate::wire::{
-        ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactEncodeError, ArtifactLimitKind,
-        CaseDecodeContextV1, CountKind, SectionKind, VersionKind, decode_case_v1, encode_case_v1,
+        ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactEncodeError,
+        ArtifactFixtureMetadataV1, ArtifactLimitKind, ArtifactReductionV1, ArtifactReplayConfigV1,
+        CaseDecodeContextV1, CountKind, FailureArtifactV1, ReductionCompletionV1, SectionKind,
+        VersionKind, decode_case_v1, decode_failure_artifact_v1, encode_case_v1,
+        encode_failure_artifact_v1,
     };
 }
