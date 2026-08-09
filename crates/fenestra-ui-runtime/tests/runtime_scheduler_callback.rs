@@ -189,6 +189,27 @@ fn deferred_capacity_and_residence_are_checked_before_publication() {
 
 #[test]
 fn shutdown_requested_during_unwind_is_latched_once_and_discards_mutation() {
+    let mut explicit = scheduler(QueueCapacity::new(1, 80, 8));
+    let explicit_root = explicit.committed().root();
+    let mut explicit_scope = explicit
+        .begin_callback(SchedulerTick::new(9))
+        .expect("explicit callback should begin");
+    explicit_scope
+        .transaction()
+        .set_property(explicit_root, WIDTH, PropertyValue::ScalarI32(125))
+        .expect("explicit property write should stage");
+    explicit_scope.request_shutdown();
+    assert_eq!(
+        explicit_scope
+            .finish()
+            .expect("shutdown should win callback finish"),
+        CallbackFinish::ShutdownRequested
+    );
+    assert_eq!(explicit.state(), SchedulerState::ShutdownQueued);
+    assert_eq!(explicit.stats().controls().items(), 1);
+    assert_eq!(explicit.stats().deferred().items(), 0);
+    assert_eq!(explicit.committed().generation().get(), 0);
+
     let mut scheduler = scheduler(QueueCapacity::new(1, 80, 8));
     let root = scheduler.committed().root();
     let unwind = catch_unwind(AssertUnwindSafe(|| {
