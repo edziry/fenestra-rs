@@ -85,6 +85,33 @@ fn trace_comparison_is_closed_before_earlier_numeric_canonicality() {
 }
 
 #[test]
+fn empty_or_trailing_fingerprint_list_is_noncanonical_not_malformed() {
+    for summary in ["children:", "children:s:root,"] {
+        let failure = format!(
+            "failure|original|2|-|state-mismatch|node:root|child-order|{summary}|children:s:root"
+        );
+        let input = replace_once(
+            canonical_structural_artifact(),
+            "failure|original|2|-|state-mismatch|fragment:root/r:1|keyed-order|keys:9,7,8|keys:7,8,9",
+            &failure,
+        );
+        let error = decode_error(&input);
+
+        assert_eq!(error.kind(), ArtifactDecodeErrorKind::NonCanonicalValue);
+        assert_eq!(error.line(), Some(28));
+    }
+}
+
+#[test]
+fn empty_invalidation_list_is_noncanonical_not_malformed() {
+    let event = CANONICAL_TRACE_EVENT.replacen("structure,layout,paint", "", 1);
+    let error = decode_error(&with_trace(&[event]));
+
+    assert_eq!(error.kind(), ArtifactDecodeErrorKind::NonCanonicalValue);
+    assert_eq!(error.line(), Some(37));
+}
+
+#[test]
 fn an_explicit_empty_transaction_is_malformed_before_numeric_canonicality() {
     let input = with_early_noncanonical(&replace_once(
         canonical_structural_artifact(),
