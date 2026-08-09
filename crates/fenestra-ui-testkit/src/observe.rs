@@ -2,6 +2,9 @@ mod limits;
 mod partial;
 mod view;
 
+#[cfg(test)]
+mod tests;
+
 use fenestra_ui_ir::prototype::ValidatedConstruction;
 use fenestra_ui_runtime::prototype::CommittedRuntimeSnapshot;
 
