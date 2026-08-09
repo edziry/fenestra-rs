@@ -53,6 +53,11 @@ impl DesiredStateV1 {
         Some(token)
     }
 
+    pub(crate) fn preserves_incarnation(&self, draft: &Self, path: &NodePathV1) -> bool {
+        self.incarnation_token(path)
+            .is_some_and(|token| draft.incarnation_token(path).as_ref() == Some(&token))
+    }
+
     pub(crate) fn apply_operation(
         &mut self,
         operation: &SemanticOperationV1,

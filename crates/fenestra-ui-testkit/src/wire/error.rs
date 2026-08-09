@@ -1,6 +1,8 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::case::{OperationIdV1, TransactionIdV1};
+
 /// Bounded artifact resources in deterministic V1 diagnostic order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArtifactLimitKind {
@@ -240,3 +242,105 @@ impl fmt::Display for ArtifactEncodeError {
 }
 
 impl Error for ArtifactEncodeError {}
+
+/// Closed semantic verification failures for V1 failure artifacts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArtifactVerificationErrorKind {
+    /// Declared fixture identity or schema metadata did not match the registry.
+    FixtureMismatch,
+    /// Declared runtime replay capacity did not match the registered fixture.
+    ReplayConfigMismatch,
+    /// A semantic path did not resolve through the authored construction.
+    InvalidSemanticPath,
+    /// A semantic operation was invalid for its transaction base.
+    InvalidSemanticOperation,
+    /// Regeneration did not reproduce the exact original case records.
+    SeedMismatch,
+    /// Original replay did not reproduce its stored first failure.
+    OriginalFailureMismatch,
+    /// Minimized replay did not reproduce its stored first failure.
+    MinimizedFailureMismatch,
+    /// Original and minimized failures retained different fingerprints.
+    FingerprintMismatch,
+    /// Fresh minimized replay did not reproduce the stored logical events.
+    TraceMismatch,
+    /// The minimized case failed without the injected candidate fault.
+    FaultFreeReplayFailed,
+    /// Deterministic reduction did not reproduce the stored result.
+    ReductionMismatch,
+}
+
+/// Privacy-safe failure to semantically verify one decoded V1 artifact.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct ArtifactVerificationError {
+    kind: ArtifactVerificationErrorKind,
+    transaction: Option<TransactionIdV1>,
+    operation: Option<OperationIdV1>,
+}
+
+impl ArtifactVerificationError {
+    pub(crate) const fn new(kind: ArtifactVerificationErrorKind) -> Self {
+        Self {
+            kind,
+            transaction: None,
+            operation: None,
+        }
+    }
+
+    pub(crate) const fn at_transaction(mut self, transaction: TransactionIdV1) -> Self {
+        self.transaction = Some(transaction);
+        self.operation = None;
+        self
+    }
+
+    pub(crate) const fn at_operation(
+        mut self,
+        transaction: TransactionIdV1,
+        operation: OperationIdV1,
+    ) -> Self {
+        self.transaction = Some(transaction);
+        self.operation = Some(operation);
+        self
+    }
+
+    /// Returns the closed semantic verification class.
+    #[must_use]
+    pub const fn kind(self) -> ArtifactVerificationErrorKind {
+        self.kind
+    }
+
+    /// Returns the artifact-local transaction when one is available.
+    #[must_use]
+    pub const fn transaction(self) -> Option<TransactionIdV1> {
+        self.transaction
+    }
+
+    /// Returns the artifact-local operation when one is available.
+    #[must_use]
+    pub const fn operation(self) -> Option<OperationIdV1> {
+        self.operation
+    }
+}
+
+impl fmt::Debug for ArtifactVerificationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ArtifactVerificationError")
+            .field("kind", &self.kind)
+            .field("transaction", &self.transaction)
+            .field("operation", &self.operation)
+            .finish()
+    }
+}
+
+impl fmt::Display for ArtifactVerificationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "runtime oracle artifact verification failed: {:?}",
+            self.kind
+        )
+    }
+}
+
+impl Error for ArtifactVerificationError {}

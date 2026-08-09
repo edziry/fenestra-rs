@@ -9,8 +9,8 @@ use fenestra_ui_runtime::prototype::RuntimeCapacity;
 
 use crate::error::{HarnessError, HarnessErrorKind};
 
-const SCHEMA_NAMESPACE: SchemaNamespace = SchemaNamespace::new(5_001);
-const SCHEMA_REVISION: SchemaRevision = SchemaRevision::new(1);
+pub(crate) const SCHEMA_NAMESPACE: SchemaNamespace = SchemaNamespace::new(5_001);
+pub(crate) const SCHEMA_REVISION: SchemaRevision = SchemaRevision::new(1);
 const PAINT: InvalidationSet = InvalidationSet::from_class(InvalidationClass::Paint);
 const HIT_TEST: InvalidationSet = InvalidationSet::from_class(InvalidationClass::HitTest);
 

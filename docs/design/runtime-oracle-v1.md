@@ -4,7 +4,7 @@ Status: active
 Work unit: WU-0005
 Branch: `test/runtime-oracles`
 Research baseline: `fenestra-research` commit `176c42139776ed9f1ef879cd135bddadaf12a9da`
-Last updated: 2026-08-08
+Last updated: 2026-08-09
 
 ## Fixed ceilings
 
@@ -368,11 +368,19 @@ Errors use one-based line numbers; an error not tied to a line has `None`.
 `LimitExceeded` carries one `ArtifactLimitKind`. Limits apply separately to
 original and minimized cases except the whole-envelope byte and line ceilings.
 
-`verify_failure_artifact` then applies this order: fixture identity and schema
-metadata, semantic paths and operations, seed regeneration, original replay,
-minimized replay, exact fingerprint equality, trace replay, fault-free replay,
-then reduction reproduction and conditional fixed-point verification. It
-returns a separate closed verification error
+`verify_failure_artifact_v1` then applies this order: fixture identity and
+schema metadata, replay configuration, semantic paths, semantic operations,
+seed regeneration, original replay, minimized replay, exact fingerprint
+equality, trace replay, fault-free replay, then reduction reproduction and
+conditional fixed-point verification.
+
+The path phase visits original operation targets, original fingerprint
+location/expected/observed, minimized operation targets, then minimized
+fingerprint location/expected/observed. It validates authored topology only;
+dynamic key presence and relationships among individually valid fingerprint
+paths are checked by operation or replay phases. Only after this global path
+pass are original then minimized operations validated in stored order. The
+verifier returns a separate closed verification error
 with the first transaction or operation ID when available. Neither error type
 echoes source lines, values, runtime handles, or `Debug` text.
 

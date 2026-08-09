@@ -144,11 +144,7 @@ impl<'a> ResolvedBaseV1<'a> {
             .identities
             .node(path)
             .ok_or_else(|| invalid_operation().at_operation(transaction_id, operation.id()))?;
-        let base_token = self
-            .desired
-            .incarnation_token(path)
-            .ok_or_else(|| invalid_operation().at_operation(transaction_id, operation.id()))?;
-        if draft.incarnation_token(path).as_ref() != Some(&base_token) {
+        if !self.desired.preserves_incarnation(draft, path) {
             return Err(invalid_operation().at_operation(transaction_id, operation.id()));
         }
         Ok(node)
@@ -165,11 +161,7 @@ impl<'a> ResolvedBaseV1<'a> {
             .identities
             .fragment(path)
             .ok_or_else(|| invalid_operation().at_operation(transaction_id, operation.id()))?;
-        let base_token = self
-            .desired
-            .incarnation_token(path.owner())
-            .ok_or_else(|| invalid_operation().at_operation(transaction_id, operation.id()))?;
-        if draft.incarnation_token(path.owner()).as_ref() != Some(&base_token) {
+        if !self.desired.preserves_incarnation(draft, path.owner()) {
             return Err(invalid_operation().at_operation(transaction_id, operation.id()));
         }
         Ok(fragment)

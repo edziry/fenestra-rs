@@ -8,6 +8,7 @@ mod preflight;
 mod reference;
 mod state;
 mod trace;
+mod verify;
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ pub use encode::encode_failure_artifact_v1;
 pub use model::{
     ArtifactFixtureMetadataV1, ArtifactReductionV1, ArtifactReplayConfigV1, FailureArtifactV1,
 };
+pub use verify::verify_failure_artifact_v1;
 
 pub(super) fn scan_envelope_v1(
     bytes: &[u8],
