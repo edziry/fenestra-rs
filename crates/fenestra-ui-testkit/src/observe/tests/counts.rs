@@ -172,6 +172,19 @@ fn live_membership_limit_precedes_raw_child_count_limit() {
 }
 
 #[test]
+fn raw_child_count_above_the_ceiling_is_a_node_limit() {
+    let case = ObservationCaseV1::initial();
+
+    assert_limit(
+        case.observe_defects(vec![ViewDefectV1::ReportedChildCount {
+            node: NodePathV1::root(),
+            count: 257,
+        }]),
+        HarnessLimitKind::NormalizedNodes,
+    );
+}
+
+#[test]
 fn live_membership_limit_precedes_reported_node_count_limit() {
     let case = ObservationCaseV1::initial();
     let primary = FragmentPathV1::new(NodePathV1::root(), 1);
