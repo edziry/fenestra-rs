@@ -3,12 +3,13 @@ use std::collections::HashSet;
 use fenestra_ui_ir::prototype::{
     ChildFactory, StructuralRegionId, TemplateNodeId, ValidatedConstruction,
 };
-use fenestra_ui_runtime::prototype::{CommittedRuntimeSnapshot, FragmentId, NodeId};
+use fenestra_ui_runtime::prototype::{FragmentId, NodeId};
 
 use super::ObservedSnapshotV1;
 use super::limits::{
     arithmetic_error, checked_increment, ensure_next_count, ensure_path_depth, state_mismatch,
 };
+use super::view::SnapshotViewV1;
 use crate::error::{HarnessError, HarnessLimitKind};
 use crate::fixture::HarnessLimitsV1;
 use crate::identity::IdentityIndexV1;
@@ -41,9 +42,9 @@ enum ObserveWork {
     },
 }
 
-pub(super) fn observe_snapshot_indexed_v1(
+pub(super) fn observe_snapshot_indexed_v1<V: SnapshotViewV1 + ?Sized>(
     construction: &ValidatedConstruction,
-    snapshot: &CommittedRuntimeSnapshot,
+    snapshot: &V,
     limits: HarnessLimitsV1,
 ) -> Result<ObservedSnapshotV1, HarnessError> {
     let mut work = vec![ObserveWork::Node {
@@ -122,9 +123,9 @@ pub(super) fn observe_snapshot_indexed_v1(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn observe_node(
+fn observe_node<V: SnapshotViewV1 + ?Sized>(
     construction: &ValidatedConstruction,
-    snapshot: &CommittedRuntimeSnapshot,
+    snapshot: &V,
     limits: HarnessLimitsV1,
     work: &mut Vec<ObserveWork>,
     nodes: &mut Vec<NormalizedNodeV1>,
@@ -170,10 +171,10 @@ fn observe_node(
         if value.value_type() != property.value_type() {
             return Err(state_mismatch());
         }
-        properties.push(NormalizedPropertyV1::new(property.id(), value.clone()));
+        properties.push(NormalizedPropertyV1::new(property.id(), value));
     }
 
-    let children = snapshot.children(node).ok_or_else(state_mismatch)?;
+    let child_count = snapshot.child_count(node).ok_or_else(state_mismatch)?;
     let mut offset = 0_usize;
     let mut child_groups = Vec::new();
     let mut child_work = Vec::new();
@@ -181,7 +182,7 @@ fn observe_node(
         let slot = u16::try_from(slot).map_err(|_| arithmetic_error())?;
         match child {
             ChildFactory::Static { template, .. } => {
-                let child_node = child_at(children, offset)?;
+                let child_node = child_at(snapshot, node, offset)?;
                 offset = checked_offset(offset)?;
                 if snapshot.parent(child_node) != Some(node) {
                     return Err(state_mismatch());
@@ -202,19 +203,20 @@ fn observe_node(
                 let fragment = snapshot
                     .fragment(node, region.id())
                     .ok_or_else(state_mismatch)?;
-                let keyed_members = snapshot
-                    .keyed_members(fragment)
-                    .ok_or_else(state_mismatch)?;
+                let keyed_count = snapshot.keyed_count(fragment).ok_or_else(state_mismatch)?;
                 let mut unique_keys = HashSet::new();
                 let mut members = Vec::new();
-                for (key, member) in keyed_members {
+                for index in 0..keyed_count {
+                    let (key, member) = snapshot
+                        .keyed_at(fragment, index)
+                        .ok_or_else(state_mismatch)?;
                     *memberships = checked_increment(
                         *memberships,
                         limits.live_memberships(),
                         HarnessLimitKind::LiveMemberships,
                     )?;
                     if !unique_keys.insert(key)
-                        || child_at(children, offset)? != member
+                        || child_at(snapshot, node, offset)? != member
                         || snapshot.parent(member) != Some(node)
                     {
                         return Err(state_mismatch());
@@ -240,7 +242,7 @@ fn observe_node(
             }
         }
     }
-    if offset != children.len() {
+    if offset != child_count {
         return Err(state_mismatch());
     }
 
@@ -300,8 +302,12 @@ fn observe_fragment(
     Ok(())
 }
 
-fn child_at(children: &[NodeId], offset: usize) -> Result<NodeId, HarnessError> {
-    children.get(offset).copied().ok_or_else(state_mismatch)
+fn child_at<V: SnapshotViewV1 + ?Sized>(
+    snapshot: &V,
+    node: NodeId,
+    offset: usize,
+) -> Result<NodeId, HarnessError> {
+    snapshot.child_at(node, offset).ok_or_else(state_mismatch)
 }
 
 fn checked_offset(current: usize) -> Result<usize, HarnessError> {

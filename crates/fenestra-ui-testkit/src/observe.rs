@@ -1,5 +1,6 @@
 mod limits;
 mod partial;
+mod view;
 
 use fenestra_ui_ir::prototype::ValidatedConstruction;
 use fenestra_ui_runtime::prototype::CommittedRuntimeSnapshot;
