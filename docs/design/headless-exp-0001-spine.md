@@ -75,8 +75,8 @@ Width and height invalidate `Layout`, `Semantics`, `HitTest`, `Paint`, and
 `Composition`; color invalidates `Paint`; visible invalidates `Semantics`,
 `HitTest`, and `Paint`; input policy invalidates `HitTest`. Region `0`
 invalidates `Structure`, `Layout`, `Semantics`, `HitTest`, `Paint`, and
-`Composition`. Resize adds `Surface` to that region set. Semantic V1 is the
-closed tuple `Control`, label `1`, action `Activate`.
+`Composition`. Resize invalidates `Layout`, `Semantics`, `HitTest`, `Paint`,
+`Composition`, and `Surface`; semantic V1 is `(Control,1,Activate)`.
 
 The values have no CSS units, device-pixel or color-space meaning. Runtime
 materialization uses this disposable precedence:
