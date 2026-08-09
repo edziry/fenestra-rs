@@ -46,10 +46,11 @@ pub mod prototype {
         HeadlessMismatchKindV1, HeadlessMismatchLocationV1, HeadlessMismatchV1, HeadlessOracleV1,
         HeadlessPlatformErrorKindV1, HeadlessPlatformErrorV1, HeadlessPointerCaptureV1,
         HeadlessPointerMutationV1, HeadlessPointerScriptV1, HeadlessPointerTargetV1,
-        HeadlessProjectionFaultV1, NormalizedHeadlessComputedStyleV1, NormalizedHeadlessGeometryV1,
+        HeadlessProjectionFaultV1, HeadlessRendererErrorKindV1, HeadlessRendererErrorV1,
+        NormalizedHeadlessComputedStyleV1, NormalizedHeadlessGeometryV1,
         NormalizedHeadlessHitRegionV1, NormalizedHeadlessProjectionV1,
         NormalizedHeadlessSceneRectangleV1, NormalizedHeadlessSemanticV1,
-        ObservedHeadlessProjectionV1, compare_headless_projection_v1,
+        ObservedHeadlessProjectionV1, compare_headless_projection_v1, headless_frame_resource_v1,
         inject_headless_projection_fault_v1, observe_headless_projection_v1,
     };
     pub use crate::identity::IdentitySummaryV1;

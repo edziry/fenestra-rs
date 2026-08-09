@@ -1,6 +1,7 @@
 mod fixture;
 mod oracle;
 mod platform;
+mod renderer;
 
 pub use fixture::HeadlessFixtureV1;
 pub use oracle::{
@@ -15,4 +16,7 @@ pub use platform::{
     HeadlessCallbackReportV1, HeadlessPlatformErrorKindV1, HeadlessPlatformErrorV1,
     HeadlessPointerCaptureV1, HeadlessPointerMutationV1, HeadlessPointerScriptV1,
     HeadlessPointerTargetV1,
+};
+pub use renderer::{
+    HeadlessRendererErrorKindV1, HeadlessRendererErrorV1, headless_frame_resource_v1,
 };
