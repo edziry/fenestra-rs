@@ -1,20 +1,20 @@
 mod observation;
+mod projection;
 mod scheduler;
 
 use super::super::error::{HeadlessArtifactDecodeErrorKindV1, HeadlessArtifactDecodeErrorV1};
-use super::scan::{ScannedArtifactV1, ScannedLineV1};
+use super::scan::ScannedArtifactV1;
 use super::state::LayoutV1;
 use crate::headless::artifact::model::HeadlessArtifactV1;
 use crate::headless::artifact::record::scheduler::{
     CallbackRecordV1, CommitRecordV1, InputRecordV1, LaneRecordV1, SchedulerEventRecordV1,
     StepRecordV1,
 };
-use crate::headless::artifact::record::{ProjectionRecordV1, QueueRecordV1, TraceEventRecordV1};
+use crate::headless::artifact::record::{QueueRecordV1, TraceEventRecordV1};
 use crate::headless::platform::HeadlessPointerTargetV1;
 use crate::headless::trace::{
     HeadlessFailureCauseV1, HeadlessInputKindV1, HeadlessOutcomeV1, HeadlessTraceStageV1,
 };
-use crate::semantic::NodePathV1;
 
 pub(super) fn validate_references_v1(
     artifact: &HeadlessArtifactV1,
@@ -25,7 +25,7 @@ pub(super) fn validate_references_v1(
     observation::validate_observations_v1(artifact, scanned, layout)?;
     scheduler::validate_scheduler_references_v1(artifact, scanned, layout)?;
     validate_trace_correlation(artifact, scanned, layout)?;
-    validate_projection(artifact, scanned, layout)
+    projection::validate_projection_v1(artifact, scanned, layout)
 }
 
 fn validate_headless_identity(
@@ -257,99 +257,6 @@ fn frame_or_control_error(
     (scheduler.control != headless.control).then_some(scheduler.control.is_some())
 }
 
-fn validate_projection(
-    artifact: &HeadlessArtifactV1,
-    scanned: &ScannedArtifactV1<'_>,
-    layout: LayoutV1,
-) -> Result<(), HeadlessArtifactDecodeErrorV1> {
-    let lines = scanned.lines();
-    let Some(last) = artifact.headless_events.last() else {
-        return Err(invalid(lines[layout.projection_begin].number));
-    };
-    let final_generation = artifact
-        .headless_events
-        .iter()
-        .filter_map(|event| event.published)
-        .next_back()
-        .unwrap_or_default();
-    if artifact.final_generation != final_generation || artifact.projection.surface != last.surface
-    {
-        return Err(invalid(lines[layout.projection_begin].number));
-    }
-    validate_computed_paths(&artifact.projection, lines, layout)?;
-    validate_derived_paths(&artifact.projection, lines, layout)
-}
-
-fn validate_computed_paths(
-    projection: &ProjectionRecordV1,
-    lines: &[ScannedLineV1<'_>],
-    layout: LayoutV1,
-) -> Result<(), HeadlessArtifactDecodeErrorV1> {
-    for (index, record) in projection.computed.iter().enumerate() {
-        let line = &lines[layout.computed.records_start + index];
-        if !known_fixture_path(&record.path)
-            || projection.computed[..index]
-                .iter()
-                .any(|prior| prior.path == record.path)
-        {
-            return Err(invalid(line.number));
-        }
-    }
-    Ok(())
-}
-
-fn validate_derived_paths(
-    projection: &ProjectionRecordV1,
-    lines: &[ScannedLineV1<'_>],
-    layout: LayoutV1,
-) -> Result<(), HeadlessArtifactDecodeErrorV1> {
-    for (index, record) in projection.geometry.iter().enumerate() {
-        require_computed_path(
-            projection,
-            &record.path,
-            lines[layout.geometry.records_start + index].number,
-        )?;
-    }
-    for (index, record) in projection.semantics.iter().enumerate() {
-        require_computed_path(
-            projection,
-            &record.path,
-            lines[layout.semantics.records_start + index].number,
-        )?;
-    }
-    for (index, record) in projection.hits.iter().enumerate() {
-        require_computed_path(
-            projection,
-            &record.path,
-            lines[layout.hits.records_start + index].number,
-        )?;
-    }
-    for (index, record) in projection.scene.iter().enumerate() {
-        require_computed_path(
-            projection,
-            &record.path,
-            lines[layout.scene.records_start + index].number,
-        )?;
-    }
-    Ok(())
-}
-
-fn require_computed_path(
-    projection: &ProjectionRecordV1,
-    path: &NodePathV1,
-    line: u32,
-) -> Result<(), HeadlessArtifactDecodeErrorV1> {
-    if projection
-        .computed
-        .iter()
-        .any(|record| &record.path == path)
-    {
-        Ok(())
-    } else {
-        Err(invalid(line))
-    }
-}
-
 fn valid_target(target: HeadlessPointerTargetV1) -> bool {
     matches!(
         target,
@@ -357,17 +264,6 @@ fn valid_target(target: HeadlessPointerTargetV1) -> bool {
             | HeadlessPointerTargetV1::StaticControl
             | HeadlessPointerTargetV1::Key(10 | 20 | 30)
     )
-}
-
-fn known_fixture_path(path: &NodePathV1) -> bool {
-    let root = NodePathV1::root();
-    let container = root.clone().static_child(0);
-    path == &root
-        || path == &container
-        || path == &container.clone().static_child(0)
-        || path == &container.clone().member(1, 10)
-        || path == &container.clone().member(1, 20)
-        || path == &container.member(1, 30)
 }
 
 fn invalid(line: u32) -> HeadlessArtifactDecodeErrorV1 {
