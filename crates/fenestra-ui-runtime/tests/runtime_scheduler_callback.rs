@@ -137,6 +137,32 @@ fn empty_drop_and_unwind_never_publish_callback_mutations() {
 }
 
 #[test]
+fn empty_and_shutdown_only_callbacks_do_not_require_deferred_capacity() {
+    let mut empty = scheduler(QueueCapacity::new(0, 0, 8));
+    assert_eq!(
+        empty
+            .begin_callback(SchedulerTick::new(1))
+            .expect("query-only callback should not reserve deferred storage")
+            .finish()
+            .expect("empty callback should finish"),
+        CallbackFinish::NoChanges
+    );
+
+    let mut shutdown = scheduler(QueueCapacity::new(0, 0, 8));
+    let mut scope = shutdown
+        .begin_callback(SchedulerTick::new(1))
+        .expect("shutdown-only callback should not reserve deferred storage");
+    scope.request_shutdown();
+    assert_eq!(
+        scope.finish().expect("shutdown should latch on drop"),
+        CallbackFinish::ShutdownRequested
+    );
+    assert_eq!(shutdown.state(), SchedulerState::ShutdownQueued);
+    assert_eq!(shutdown.stats().controls().items(), 1);
+    assert_eq!(shutdown.stats().deferred().items(), 0);
+}
+
+#[test]
 fn deferred_capacity_and_residence_are_checked_before_publication() {
     let mut scheduler = scheduler(QueueCapacity::new(1, 80, 8));
     let root = scheduler.committed().root();
