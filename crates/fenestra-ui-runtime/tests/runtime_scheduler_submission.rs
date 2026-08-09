@@ -1,0 +1,210 @@
+mod support;
+
+use fenestra_ui_ir::prototype::PropertyValue;
+use fenestra_ui_runtime::prototype::{
+    CompletionWatermark, FrameId, FrameWork, QueueCapacity, RendererEpoch, SchedulerAction,
+    SchedulerCapacity, SchedulerErrorKind, SchedulerInput, SchedulerInputResult, SchedulerTick,
+    SubmissionId, UiRuntime, UiScheduler,
+};
+
+use support::{WIDTH, capacity, construction, layout};
+
+fn scheduler() -> UiScheduler {
+    let runtime = UiRuntime::new(construction(), capacity()).expect("runtime should initialize");
+    let scheduler_capacity = SchedulerCapacity::new(
+        QueueCapacity::new(1, 80, 8),
+        QueueCapacity::new(4, 128, 8),
+        QueueCapacity::new(1, 40, 8),
+        QueueCapacity::new(2, 80, 8),
+    );
+    UiScheduler::new(runtime, scheduler_capacity).expect("scheduler capacity should be valid")
+}
+
+fn commit_width(scheduler: &mut UiScheduler, width: i32, tick: u64) {
+    let root = scheduler.committed().root();
+    let mut transaction = scheduler.begin_transaction();
+    transaction
+        .set_property(root, WIDTH, PropertyValue::ScalarI32(width))
+        .expect("property write should stage");
+    scheduler
+        .commit(transaction, SchedulerTick::new(tick))
+        .expect("property write should commit");
+}
+
+fn next_action(scheduler: &mut UiScheduler, tick: u64) -> Option<SchedulerAction> {
+    scheduler
+        .next_action(SchedulerTick::new(tick))
+        .expect("action tick should be monotonic")
+}
+
+fn frame_ready(scheduler: &mut UiScheduler, tick: u64) {
+    assert_eq!(
+        scheduler
+            .process_input(SchedulerInput::FrameReady, SchedulerTick::new(tick))
+            .expect("frame-ready input should be accepted"),
+        SchedulerInputResult::FrameReady
+    );
+}
+
+fn take_offer(scheduler: &mut UiScheduler, tick: u64) -> FrameWork {
+    let Some(SchedulerAction::OfferFrame(work)) = next_action(scheduler, tick) else {
+        panic!("one frame offer should be ready");
+    };
+    work
+}
+
+fn accept_offer(scheduler: &mut UiScheduler, frame: FrameId, tick: u64) -> SubmissionId {
+    let result = scheduler
+        .process_input(SchedulerInput::AcceptFrame(frame), SchedulerTick::new(tick))
+        .expect("frame offer should be accepted");
+    let SchedulerInputResult::FrameAccepted(submission) = result else {
+        panic!("acceptance should return the submission identity");
+    };
+    submission
+}
+
+fn submit_width(scheduler: &mut UiScheduler, width: i32, base_tick: u64) -> SubmissionId {
+    commit_width(scheduler, width, base_tick);
+    assert_eq!(
+        next_action(scheduler, base_tick),
+        Some(SchedulerAction::RequestFrame)
+    );
+    frame_ready(scheduler, base_tick + 1);
+    let offer = take_offer(scheduler, base_tick + 1);
+    accept_offer(scheduler, offer.id(), base_tick + 2)
+}
+
+#[test]
+fn rejected_offer_returns_to_the_visual_lane_without_phantom_submission() {
+    let mut scheduler = scheduler();
+    commit_width(&mut scheduler, 130, 10);
+    assert_eq!(
+        next_action(&mut scheduler, 10),
+        Some(SchedulerAction::RequestFrame)
+    );
+    frame_ready(&mut scheduler, 11);
+
+    let offer = take_offer(&mut scheduler, 11);
+    assert_eq!(offer.generation().get(), 1);
+    assert!(offer.snapshot().shares_state_with(&scheduler.committed()));
+    assert_eq!(offer.invalidation(), layout());
+    assert_eq!(offer.earliest_tick(), SchedulerTick::new(10));
+    assert_eq!(offer.latest_tick(), SchedulerTick::new(10));
+    assert_eq!(scheduler.stats().visual().items(), 1);
+    assert_eq!(scheduler.stats().in_flight().items(), 0);
+
+    assert_eq!(
+        scheduler
+            .process_input(
+                SchedulerInput::RejectFrame(offer.id()),
+                SchedulerTick::new(12),
+            )
+            .expect("renderer pressure should reject the offer"),
+        SchedulerInputResult::FrameRejected(offer.id())
+    );
+    assert_eq!(scheduler.stats().visual().items(), 1);
+    assert_eq!(scheduler.stats().visual().accounted_bytes(), 40);
+    assert_eq!(scheduler.stats().in_flight().items(), 0);
+
+    let retry = take_offer(&mut scheduler, 12);
+    assert_ne!(retry.id(), offer.id());
+    assert_eq!(retry.generation(), offer.generation());
+    assert!(retry.snapshot().shares_state_with(offer.snapshot()));
+    let submission = accept_offer(&mut scheduler, retry.id(), 13);
+    assert_eq!(submission.epoch(), RendererEpoch::new(0));
+    assert_eq!(submission.token(), 0);
+    assert_eq!(scheduler.stats().visual().items(), 0);
+    assert_eq!(scheduler.stats().in_flight().items(), 1);
+    assert_eq!(scheduler.stats().in_flight().accounted_bytes(), 40);
+}
+
+#[test]
+fn slow_renderer_keeps_one_latest_visual_and_completion_releases_a_prefix() {
+    let mut scheduler = scheduler();
+    let first = submit_width(&mut scheduler, 130, 10);
+    let second = submit_width(&mut scheduler, 140, 20);
+    assert_eq!(first.token(), 0);
+    assert_eq!(second.token(), 1);
+    assert_eq!(scheduler.stats().in_flight().items(), 2);
+    assert_eq!(scheduler.stats().in_flight().accounted_bytes(), 80);
+
+    commit_width(&mut scheduler, 150, 30);
+    assert_eq!(
+        next_action(&mut scheduler, 30),
+        Some(SchedulerAction::RequestFrame)
+    );
+    frame_ready(&mut scheduler, 31);
+    assert_eq!(next_action(&mut scheduler, 31), None);
+
+    commit_width(&mut scheduler, 160, 40);
+    assert_eq!(next_action(&mut scheduler, 40), None);
+    assert_eq!(scheduler.committed().generation().get(), 4);
+    assert_eq!(scheduler.stats().visual().items(), 1);
+    assert_eq!(
+        scheduler.stats().visual().earliest_tick(),
+        Some(SchedulerTick::new(30))
+    );
+    assert_eq!(
+        scheduler.stats().visual().latest_tick(),
+        Some(SchedulerTick::new(40))
+    );
+
+    assert_eq!(
+        scheduler
+            .process_input(
+                SchedulerInput::Complete(CompletionWatermark::from_submission(first)),
+                SchedulerTick::new(50),
+            )
+            .expect("first completion watermark should advance"),
+        SchedulerInputResult::CompletionAdvanced { released: 1 }
+    );
+    assert_eq!(scheduler.stats().in_flight().items(), 1);
+
+    let latest = take_offer(&mut scheduler, 50);
+    assert_eq!(latest.generation().get(), 4);
+    let third = accept_offer(&mut scheduler, latest.id(), 51);
+    assert_eq!(third.token(), 2);
+    assert_eq!(scheduler.stats().in_flight().items(), 2);
+
+    let final_watermark = CompletionWatermark::from_submission(third);
+    assert_eq!(
+        scheduler
+            .process_input(
+                SchedulerInput::Complete(final_watermark),
+                SchedulerTick::new(60),
+            )
+            .expect("completion should release the accepted prefix"),
+        SchedulerInputResult::CompletionAdvanced { released: 2 }
+    );
+    assert_eq!(scheduler.stats().in_flight().items(), 0);
+    assert_eq!(
+        scheduler
+            .process_input(
+                SchedulerInput::Complete(final_watermark),
+                SchedulerTick::new(61),
+            )
+            .expect("equal completion should be idempotent"),
+        SchedulerInputResult::CompletionUnchanged
+    );
+
+    for (watermark, expected) in [
+        (
+            CompletionWatermark::from_submission(second),
+            SchedulerErrorKind::CompletionRegression,
+        ),
+        (
+            CompletionWatermark::new(RendererEpoch::new(1), third.token()),
+            SchedulerErrorKind::ForeignRendererEpoch,
+        ),
+        (
+            CompletionWatermark::new(third.epoch(), third.token() + 1),
+            SchedulerErrorKind::CompletionBeyondAccepted,
+        ),
+    ] {
+        let error = scheduler
+            .process_input(SchedulerInput::Complete(watermark), SchedulerTick::new(62))
+            .expect_err("invalid completion watermark should fail");
+        assert_eq!(error.kind(), expected);
+        assert_eq!(scheduler.stats().in_flight().items(), 0);
+    }
+}
