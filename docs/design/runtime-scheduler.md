@@ -98,7 +98,11 @@ acceptance; rejection restores the same latest visual work without inventing a
 submission. The fake renderer's injected `Fail` mode rejects an offer before
 acceptance. Only ordered completion ends an accepted submission. Loss alone
 does not authorize resource retirement. Acceptance assigns a monotonic token
-in one renderer epoch. An equal completion watermark is idempotent. Regressing,
+in one renderer epoch. V1 starts at renderer epoch zero and submission token
+zero, using explicit optional state rather than either value as a sentinel.
+Every emitted offer, including a retry after rejection, consumes a fresh,
+checked, monotonically increasing `FrameId`. The ID names an offer attempt, not
+a generation. An equal completion watermark is idempotent. Regressing,
 foreign-epoch, or beyond-last-accepted watermarks are typed errors.
 
 The scheduler is clock-agnostic. Every input carries a caller-supplied

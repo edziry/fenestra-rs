@@ -2,15 +2,23 @@ mod support;
 
 use fenestra_ui_ir::prototype::PropertyValue;
 use fenestra_ui_runtime::prototype::{
-    CompletionWatermark, FrameId, FrameWork, QueueCapacity, RendererEpoch, SchedulerAction,
-    SchedulerCapacity, SchedulerErrorKind, SchedulerInput, SchedulerInputResult, SchedulerTick,
-    SubmissionId, UiRuntime, UiScheduler,
+    CapacityKind, CompletionWatermark, FrameId, FrameWork, QueueCapacity, RendererEpoch,
+    SchedulerAction, SchedulerCapacity, SchedulerErrorKind, SchedulerInput, SchedulerInputResult,
+    SchedulerTick, SubmissionId, TransactionErrorKind, UiRuntime, UiScheduler,
 };
 
 use support::{WIDTH, capacity, construction, layout};
 
 fn scheduler() -> UiScheduler {
-    let runtime = UiRuntime::new(construction(), capacity()).expect("runtime should initialize");
+    scheduler_with_retained(4)
+}
+
+fn scheduler_with_retained(retained_generations: usize) -> UiScheduler {
+    let runtime = UiRuntime::new(
+        construction(),
+        capacity().with_retained_generations(retained_generations),
+    )
+    .expect("runtime should initialize");
     let scheduler_capacity = SchedulerCapacity::new(
         QueueCapacity::new(1, 80, 8),
         QueueCapacity::new(4, 128, 8),
@@ -122,47 +130,47 @@ fn rejected_offer_returns_to_the_visual_lane_without_phantom_submission() {
 fn slow_renderer_keeps_one_latest_visual_and_completion_releases_a_prefix() {
     let mut scheduler = scheduler();
     let first = submit_width(&mut scheduler, 130, 10);
-    let second = submit_width(&mut scheduler, 140, 20);
+    let second = submit_width(&mut scheduler, 140, 12);
     assert_eq!(first.token(), 0);
     assert_eq!(second.token(), 1);
     assert_eq!(scheduler.stats().in_flight().items(), 2);
     assert_eq!(scheduler.stats().in_flight().accounted_bytes(), 80);
 
-    commit_width(&mut scheduler, 150, 30);
+    commit_width(&mut scheduler, 150, 14);
     assert_eq!(
-        next_action(&mut scheduler, 30),
+        next_action(&mut scheduler, 14),
         Some(SchedulerAction::RequestFrame)
     );
-    frame_ready(&mut scheduler, 31);
-    assert_eq!(next_action(&mut scheduler, 31), None);
+    frame_ready(&mut scheduler, 15);
+    assert_eq!(next_action(&mut scheduler, 15), None);
 
-    commit_width(&mut scheduler, 160, 40);
-    assert_eq!(next_action(&mut scheduler, 40), None);
+    commit_width(&mut scheduler, 160, 15);
+    assert_eq!(next_action(&mut scheduler, 15), None);
     assert_eq!(scheduler.committed().generation().get(), 4);
     assert_eq!(scheduler.stats().visual().items(), 1);
     assert_eq!(
         scheduler.stats().visual().earliest_tick(),
-        Some(SchedulerTick::new(30))
+        Some(SchedulerTick::new(14))
     );
     assert_eq!(
         scheduler.stats().visual().latest_tick(),
-        Some(SchedulerTick::new(40))
+        Some(SchedulerTick::new(15))
     );
 
     assert_eq!(
         scheduler
             .process_input(
                 SchedulerInput::Complete(CompletionWatermark::from_submission(first)),
-                SchedulerTick::new(50),
+                SchedulerTick::new(16),
             )
             .expect("first completion watermark should advance"),
         SchedulerInputResult::CompletionAdvanced { released: 1 }
     );
     assert_eq!(scheduler.stats().in_flight().items(), 1);
 
-    let latest = take_offer(&mut scheduler, 50);
+    let latest = take_offer(&mut scheduler, 16);
     assert_eq!(latest.generation().get(), 4);
-    let third = accept_offer(&mut scheduler, latest.id(), 51);
+    let third = accept_offer(&mut scheduler, latest.id(), 17);
     assert_eq!(third.token(), 2);
     assert_eq!(scheduler.stats().in_flight().items(), 2);
 
@@ -171,7 +179,7 @@ fn slow_renderer_keeps_one_latest_visual_and_completion_releases_a_prefix() {
         scheduler
             .process_input(
                 SchedulerInput::Complete(final_watermark),
-                SchedulerTick::new(60),
+                SchedulerTick::new(18),
             )
             .expect("completion should release the accepted prefix"),
         SchedulerInputResult::CompletionAdvanced { released: 2 }
@@ -181,7 +189,7 @@ fn slow_renderer_keeps_one_latest_visual_and_completion_releases_a_prefix() {
         scheduler
             .process_input(
                 SchedulerInput::Complete(final_watermark),
-                SchedulerTick::new(61),
+                SchedulerTick::new(18),
             )
             .expect("equal completion should be idempotent"),
         SchedulerInputResult::CompletionUnchanged
@@ -202,9 +210,61 @@ fn slow_renderer_keeps_one_latest_visual_and_completion_releases_a_prefix() {
         ),
     ] {
         let error = scheduler
-            .process_input(SchedulerInput::Complete(watermark), SchedulerTick::new(62))
+            .process_input(SchedulerInput::Complete(watermark), SchedulerTick::new(18))
             .expect_err("invalid completion watermark should fail");
         assert_eq!(error.kind(), expected);
         assert_eq!(scheduler.stats().in_flight().items(), 0);
     }
+}
+
+#[test]
+fn completion_releases_the_snapshot_that_blocks_a_later_publication() {
+    let mut scheduler = scheduler_with_retained(3);
+    let first = submit_width(&mut scheduler, 130, 10);
+    let _second = submit_width(&mut scheduler, 140, 12);
+
+    commit_width(&mut scheduler, 150, 14);
+    assert_eq!(
+        next_action(&mut scheduler, 14),
+        Some(SchedulerAction::RequestFrame)
+    );
+    frame_ready(&mut scheduler, 15);
+    let retained_third_generation = scheduler.committed();
+    commit_width(&mut scheduler, 160, 15);
+
+    let root = scheduler.committed().root();
+    let mut blocked = scheduler.begin_transaction();
+    blocked
+        .set_property(root, WIDTH, PropertyValue::ScalarI32(170))
+        .expect("property write should stage");
+    let error = scheduler
+        .commit(blocked, SchedulerTick::new(16))
+        .expect_err("three retained old generations should block publication");
+    assert_eq!(
+        error.kind(),
+        SchedulerErrorKind::Transaction(TransactionErrorKind::CapacityExceeded(
+            CapacityKind::RetainedGenerations,
+        ))
+    );
+
+    assert_eq!(
+        scheduler
+            .process_input(
+                SchedulerInput::Complete(CompletionWatermark::from_submission(first)),
+                SchedulerTick::new(17),
+            )
+            .expect("completion should release the first submitted snapshot"),
+        SchedulerInputResult::CompletionAdvanced { released: 1 }
+    );
+
+    let mut unblocked = scheduler.begin_transaction();
+    unblocked
+        .set_property(root, WIDTH, PropertyValue::ScalarI32(170))
+        .expect("property write should stage");
+    let summary = scheduler
+        .commit(unblocked, SchedulerTick::new(17))
+        .expect("completion should make the next publication representable");
+    assert_eq!(summary.generation().get(), 5);
+    assert_eq!(scheduler.stats().in_flight().items(), 1);
+    assert_eq!(retained_third_generation.generation().get(), 3);
 }
