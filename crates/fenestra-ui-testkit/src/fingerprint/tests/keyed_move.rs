@@ -21,6 +21,19 @@ fn keyed_move_reorders_preorder_but_reports_fragment_keyed_order() {
             limits,
         )
         .expect("insert should update observed model");
+    for (key, value) in [(7, 70), (8, 80), (9, 90)] {
+        observed_desired
+            .apply_operation(
+                &SemanticOperationV1::UpdateKeyed {
+                    fragment: primary.clone(),
+                    key,
+                    property: fenestra_ui_ir::prototype::PropertyId::new(0),
+                    value: fenestra_ui_ir::prototype::PropertyValue::ScalarI32(value),
+                },
+                limits,
+            )
+            .expect("member values should distinguish semantic paths");
+    }
     let mut expected_desired = observed_desired.clone();
     expected_desired
         .apply_operation(
@@ -53,6 +66,21 @@ fn keyed_move_reorders_preorder_but_reports_fragment_keyed_order() {
     expected_paths.sort();
     observed_paths.sort();
     assert_eq!(expected_paths, observed_paths);
+    for (key, value) in [(7, 70), (8, 80), (9, 90)] {
+        let path = NodePathV1::root().member(1, key);
+        for state in [&expected, &observed] {
+            let property = state
+                .node(&path)
+                .expect("member path should remain present")
+                .properties()
+                .first()
+                .expect("member should retain its value property");
+            assert_eq!(
+                property.value(),
+                &fenestra_ui_ir::prototype::PropertyValue::ScalarI32(value)
+            );
+        }
+    }
 
     assert_state_mismatch(
         &expected,
