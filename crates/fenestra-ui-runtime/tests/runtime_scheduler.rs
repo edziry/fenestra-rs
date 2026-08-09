@@ -32,7 +32,12 @@ fn true_noop_schedules_no_visual_work() {
     assert!(summary.is_empty());
     assert_eq!(summary.generation(), before.generation());
     assert!(before.shares_state_with(&scheduler.committed()));
-    assert_eq!(scheduler.next_action(), None);
+    assert_eq!(
+        scheduler
+            .next_action(SchedulerTick::new(10))
+            .expect("action tick should be monotonic"),
+        None
+    );
 
     let visual = scheduler.stats().visual();
     assert_eq!(visual.items(), 0);
@@ -61,11 +66,18 @@ fn commits_before_frame_ready_keep_one_request_for_the_latest_generation() {
 
         if generation == 1 {
             assert!(matches!(
-                scheduler.next_action(),
+                scheduler
+                    .next_action(SchedulerTick::new(tick))
+                    .expect("action tick should be monotonic"),
                 Some(SchedulerAction::RequestFrame)
             ));
         } else {
-            assert_eq!(scheduler.next_action(), None);
+            assert_eq!(
+                scheduler
+                    .next_action(SchedulerTick::new(tick))
+                    .expect("action tick should be monotonic"),
+                None
+            );
         }
     }
 
