@@ -109,7 +109,7 @@ pub(super) struct ArtifactMetadataV1 {
 }
 
 impl ArtifactMetadataV1 {
-    const REGISTERED: Self = Self {
+    pub(in crate::headless::artifact) const REGISTERED: Self = Self {
         fixture_revision: 1,
         schema_format: 1,
         schema_namespace: 8_001,
@@ -133,16 +133,28 @@ pub(super) struct ArtifactCapacitiesV1 {
 }
 
 impl ArtifactCapacitiesV1 {
+    pub(in crate::headless::artifact) const REGISTERED: Self = Self {
+        ir: [1, 5, 4, 1, 3, 12, 2, 3, 5],
+        style: 2,
+        runtime: [8, 8, 8, 2, 40, 3],
+        projection: [8, 8, 1, 8, 8],
+        scheduler: [1, 80, 8, 4, 128, 8, 1, 40, 8, 2, 80, 8],
+        renderer: [2, 192, 8],
+        scheduler_trace: [256, 24_576, SchedulerTraceEventV1::ACCOUNTED_BYTES],
+        headless_trace: [128, 20_480, HeadlessTraceEventV1::ACCOUNTED_BYTES],
+        artifact: [65_536, 1_024, 512],
+    };
+
     fn from_run(run: &HeadlessRunV1) -> Self {
         let scheduler_trace = run.scheduler_trace().capacity();
         let headless_trace = run.headless_trace().capacity();
         Self {
-            ir: [1, 5, 4, 1, 3, 12, 2, 3, 5],
-            style: 2,
-            runtime: [8, 8, 8, 2, 40, 3],
-            projection: [8, 8, 1, 8, 8],
-            scheduler: [1, 80, 8, 4, 128, 8, 1, 40, 8, 2, 80, 8],
-            renderer: [2, 192, 8],
+            ir: Self::REGISTERED.ir,
+            style: Self::REGISTERED.style,
+            runtime: Self::REGISTERED.runtime,
+            projection: Self::REGISTERED.projection,
+            scheduler: Self::REGISTERED.scheduler,
+            renderer: Self::REGISTERED.renderer,
             scheduler_trace: [
                 scheduler_trace.max_events(),
                 scheduler_trace.max_bytes(),
@@ -153,7 +165,7 @@ impl ArtifactCapacitiesV1 {
                 headless_trace.max_bytes(),
                 HeadlessTraceEventV1::ACCOUNTED_BYTES,
             ],
-            artifact: [65_536, 1_024, 512],
+            artifact: Self::REGISTERED.artifact,
         }
     }
 }

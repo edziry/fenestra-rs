@@ -7,10 +7,12 @@ mod runner;
 mod trace;
 
 pub use artifact::{
-    HeadlessArtifactCountKindV1, HeadlessArtifactDecodeErrorKindV1, HeadlessArtifactDecodeErrorV1,
-    HeadlessArtifactEncodeErrorKindV1, HeadlessArtifactEncodeErrorV1, HeadlessArtifactLimitKindV1,
-    HeadlessArtifactSectionKindV1, HeadlessArtifactV1, HeadlessArtifactVersionKindV1,
-    build_headless_artifact_v1, decode_headless_artifact_v1, encode_headless_artifact_v1,
+    HeadlessArtifactCapacityKindV1, HeadlessArtifactCountKindV1, HeadlessArtifactDecodeErrorKindV1,
+    HeadlessArtifactDecodeErrorV1, HeadlessArtifactEncodeErrorKindV1,
+    HeadlessArtifactEncodeErrorV1, HeadlessArtifactLimitKindV1, HeadlessArtifactSectionKindV1,
+    HeadlessArtifactV1, HeadlessArtifactVerificationErrorKindV1,
+    HeadlessArtifactVerificationErrorV1, HeadlessArtifactVersionKindV1, build_headless_artifact_v1,
+    decode_headless_artifact_v1, encode_headless_artifact_v1, verify_headless_artifact_v1,
 };
 pub use fixture::HeadlessFixtureV1;
 pub use oracle::{
