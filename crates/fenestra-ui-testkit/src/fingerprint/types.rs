@@ -133,6 +133,20 @@ impl FailureFingerprintV1 {
         )
     }
 
+    pub(crate) fn identity_mismatch(
+        location: FingerprintLocationV1,
+        expected: FingerprintSummaryV1,
+        observed: FingerprintSummaryV1,
+    ) -> Option<Self> {
+        Self::from_parts(
+            FailureFingerprintKindV1::IdentityMismatch,
+            location,
+            FingerprintFieldV1::IdentityLifecycle,
+            expected,
+            observed,
+        )
+    }
+
     pub(crate) fn from_parts(
         kind: FailureFingerprintKindV1,
         location: FingerprintLocationV1,

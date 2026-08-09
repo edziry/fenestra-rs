@@ -1,9 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use fenestra_ui_runtime::prototype::{CommittedRuntimeSnapshot, FragmentId, NodeId};
 
 use crate::desired::DesiredStateV1;
 use crate::error::{HarnessError, HarnessErrorKind};
+use crate::fingerprint::{FailureFingerprintV1, FingerprintLocationV1, FingerprintSummaryV1};
 use crate::semantic::{FragmentPathV1, NodePathV1};
 
 #[derive(Default)]
@@ -89,6 +90,7 @@ impl IdentitySummaryV1 {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct IdentityLedgerV1 {
     retired_nodes: BTreeMap<NodePathV1, NodeId>,
     retired_fragments: BTreeMap<FragmentPathV1, FragmentId>,
@@ -115,10 +117,25 @@ impl IdentityLedgerV1 {
         after: &IdentityIndexV1,
         after_desired: &DesiredStateV1,
         after_snapshot: &CommittedRuntimeSnapshot,
-    ) -> Result<(), HarnessError> {
-        self.verify_nodes(before, before_desired, after, after_desired, after_snapshot)?;
-        self.verify_fragments(before, before_desired, after, after_desired, after_snapshot)?;
-        self.record_alias_free_snapshot()
+    ) -> Result<Option<FailureFingerprintV1>, HarnessError> {
+        if let Some(fingerprint) = verify_aliases(after)? {
+            return Ok(Some(fingerprint));
+        }
+
+        let mut draft = self.clone();
+        if let Some(fingerprint) =
+            draft.verify_nodes(before, before_desired, after, after_desired, after_snapshot)?
+        {
+            return Ok(Some(fingerprint));
+        }
+        if let Some(fingerprint) =
+            draft.verify_fragments(before, before_desired, after, after_desired, after_snapshot)?
+        {
+            return Ok(Some(fingerprint));
+        }
+        draft.record_alias_free_snapshot()?;
+        *self = draft;
+        Ok(None)
     }
 
     pub(crate) const fn summary(&self) -> IdentitySummaryV1 {
@@ -132,7 +149,7 @@ impl IdentityLedgerV1 {
         after: &IdentityIndexV1,
         after_desired: &DesiredStateV1,
         snapshot: &CommittedRuntimeSnapshot,
-    ) -> Result<(), HarnessError> {
+    ) -> Result<Option<FailureFingerprintV1>, HarnessError> {
         for (path, old) in before.nodes_in_authored_order() {
             let old_token = before_desired
                 .incarnation_token(path)
@@ -144,13 +161,27 @@ impl IdentityLedgerV1 {
                         .ok_or_else(identity_error)?;
                     if old_token == new_token {
                         if old != new {
-                            return Err(identity_error());
+                            return identity_mismatch(
+                                FingerprintLocationV1::Node(path.clone()),
+                                FingerprintSummaryV1::LifecyclePreserved,
+                                FingerprintSummaryV1::LifecycleFresh,
+                            );
                         }
                         increment(&mut self.summary.preserved)?;
                     } else {
-                        verify_retired_node(snapshot, old)?;
                         if old == new {
-                            return Err(identity_error());
+                            return identity_mismatch(
+                                FingerprintLocationV1::Node(path.clone()),
+                                FingerprintSummaryV1::LifecycleFresh,
+                                FingerprintSummaryV1::LifecyclePreserved,
+                            );
+                        }
+                        if node_is_live(snapshot, old) {
+                            return identity_mismatch(
+                                FingerprintLocationV1::Node(path.clone()),
+                                FingerprintSummaryV1::LifecycleRetired,
+                                FingerprintSummaryV1::LifecyclePreserved,
+                            );
                         }
                         increment(&mut self.summary.retired)?;
                         increment(&mut self.summary.fresh)?;
@@ -158,7 +189,13 @@ impl IdentityLedgerV1 {
                     }
                 }
                 None => {
-                    verify_retired_node(snapshot, old)?;
+                    if node_is_live(snapshot, old) {
+                        return identity_mismatch(
+                            FingerprintLocationV1::Node(path.clone()),
+                            FingerprintSummaryV1::LifecycleRetired,
+                            FingerprintSummaryV1::LifecyclePreserved,
+                        );
+                    }
                     increment(&mut self.summary.retired)?;
                     self.retired_nodes.insert(path.clone(), old);
                 }
@@ -169,14 +206,24 @@ impl IdentityLedgerV1 {
                 continue;
             }
             if let Some(old) = self.retired_nodes.remove(path) {
-                verify_retired_node(snapshot, old)?;
                 if old == new {
-                    return Err(identity_error());
+                    return identity_mismatch(
+                        FingerprintLocationV1::Node(path.clone()),
+                        FingerprintSummaryV1::LifecycleFresh,
+                        FingerprintSummaryV1::LifecyclePreserved,
+                    );
+                }
+                if node_is_live(snapshot, old) {
+                    return identity_mismatch(
+                        FingerprintLocationV1::Node(path.clone()),
+                        FingerprintSummaryV1::LifecycleRetired,
+                        FingerprintSummaryV1::LifecyclePreserved,
+                    );
                 }
                 increment(&mut self.summary.fresh)?;
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     fn verify_fragments(
@@ -186,7 +233,7 @@ impl IdentityLedgerV1 {
         after: &IdentityIndexV1,
         after_desired: &DesiredStateV1,
         snapshot: &CommittedRuntimeSnapshot,
-    ) -> Result<(), HarnessError> {
+    ) -> Result<Option<FailureFingerprintV1>, HarnessError> {
         for (path, old) in before.fragments_in_authored_order() {
             let old_token = before_desired
                 .incarnation_token(path.owner())
@@ -198,13 +245,27 @@ impl IdentityLedgerV1 {
                         .ok_or_else(identity_error)?;
                     if old_token == new_token {
                         if old != new {
-                            return Err(identity_error());
+                            return identity_mismatch(
+                                FingerprintLocationV1::Fragment(path.clone()),
+                                FingerprintSummaryV1::LifecyclePreserved,
+                                FingerprintSummaryV1::LifecycleFresh,
+                            );
                         }
                         increment(&mut self.summary.preserved)?;
                     } else {
-                        verify_retired_fragment(snapshot, old)?;
                         if old == new {
-                            return Err(identity_error());
+                            return identity_mismatch(
+                                FingerprintLocationV1::Fragment(path.clone()),
+                                FingerprintSummaryV1::LifecycleFresh,
+                                FingerprintSummaryV1::LifecyclePreserved,
+                            );
+                        }
+                        if fragment_is_live(snapshot, old) {
+                            return identity_mismatch(
+                                FingerprintLocationV1::Fragment(path.clone()),
+                                FingerprintSummaryV1::LifecycleRetired,
+                                FingerprintSummaryV1::LifecyclePreserved,
+                            );
                         }
                         increment(&mut self.summary.retired)?;
                         increment(&mut self.summary.fresh)?;
@@ -212,7 +273,13 @@ impl IdentityLedgerV1 {
                     }
                 }
                 None => {
-                    verify_retired_fragment(snapshot, old)?;
+                    if fragment_is_live(snapshot, old) {
+                        return identity_mismatch(
+                            FingerprintLocationV1::Fragment(path.clone()),
+                            FingerprintSummaryV1::LifecycleRetired,
+                            FingerprintSummaryV1::LifecyclePreserved,
+                        );
+                    }
                     increment(&mut self.summary.retired)?;
                     self.retired_fragments.insert(path.clone(), old);
                 }
@@ -223,37 +290,67 @@ impl IdentityLedgerV1 {
                 continue;
             }
             if let Some(old) = self.retired_fragments.remove(path) {
-                verify_retired_fragment(snapshot, old)?;
                 if old == new {
-                    return Err(identity_error());
+                    return identity_mismatch(
+                        FingerprintLocationV1::Fragment(path.clone()),
+                        FingerprintSummaryV1::LifecycleFresh,
+                        FingerprintSummaryV1::LifecyclePreserved,
+                    );
+                }
+                if fragment_is_live(snapshot, old) {
+                    return identity_mismatch(
+                        FingerprintLocationV1::Fragment(path.clone()),
+                        FingerprintSummaryV1::LifecycleRetired,
+                        FingerprintSummaryV1::LifecyclePreserved,
+                    );
                 }
                 increment(&mut self.summary.fresh)?;
             }
         }
-        Ok(())
+        Ok(None)
     }
 }
 
-fn verify_retired_node(
-    snapshot: &CommittedRuntimeSnapshot,
-    node: NodeId,
-) -> Result<(), HarnessError> {
-    if snapshot.template(node).is_some() {
-        Err(identity_error())
-    } else {
-        Ok(())
+fn verify_aliases(after: &IdentityIndexV1) -> Result<Option<FailureFingerprintV1>, HarnessError> {
+    let mut nodes = HashSet::new();
+    for (path, node) in after.nodes_in_authored_order() {
+        if !nodes.insert(node) {
+            return identity_mismatch(
+                FingerprintLocationV1::Node(path.clone()),
+                FingerprintSummaryV1::LifecycleDistinct,
+                FingerprintSummaryV1::LifecycleAliased,
+            );
+        }
     }
+    let mut fragments = HashSet::new();
+    for (path, fragment) in after.fragments_in_authored_order() {
+        if !fragments.insert(fragment) {
+            return identity_mismatch(
+                FingerprintLocationV1::Fragment(path.clone()),
+                FingerprintSummaryV1::LifecycleDistinct,
+                FingerprintSummaryV1::LifecycleAliased,
+            );
+        }
+    }
+    Ok(None)
 }
 
-fn verify_retired_fragment(
-    snapshot: &CommittedRuntimeSnapshot,
-    fragment: FragmentId,
-) -> Result<(), HarnessError> {
-    if snapshot.keyed_members(fragment).is_some() {
-        Err(identity_error())
-    } else {
-        Ok(())
-    }
+fn node_is_live(snapshot: &CommittedRuntimeSnapshot, node: NodeId) -> bool {
+    snapshot.template(node).is_some()
+}
+
+fn fragment_is_live(snapshot: &CommittedRuntimeSnapshot, fragment: FragmentId) -> bool {
+    snapshot.keyed_members(fragment).is_some()
+}
+
+fn identity_mismatch(
+    location: FingerprintLocationV1,
+    expected: FingerprintSummaryV1,
+    observed: FingerprintSummaryV1,
+) -> Result<Option<FailureFingerprintV1>, HarnessError> {
+    FailureFingerprintV1::identity_mismatch(location, expected, observed)
+        .map(Some)
+        .ok_or_else(identity_error)
 }
 
 fn increment(value: &mut u32) -> Result<(), HarnessError> {

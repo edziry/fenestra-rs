@@ -213,7 +213,7 @@ fn replay_step_v1(
         });
     }
 
-    ledger
+    if let Some(fingerprint) = ledger
         .verify_transition(
             observed_before.identities(),
             desired,
@@ -221,7 +221,20 @@ fn replay_step_v1(
             &draft,
             &after_snapshot,
         )
-        .map_err(|error| error.at_transaction(transaction_id))?;
+        .map_err(|error| error.at_transaction(transaction_id))?
+    {
+        let event = committed_event(
+            sequence,
+            transaction,
+            commit_shape,
+            outcome,
+            TraceComparisonV1::Mismatch,
+        )?;
+        return Ok(ReplayStepV1::Failure {
+            event,
+            failure: ReplayFailureV1::new(transaction_id, None, fingerprint),
+        });
+    }
     verify_commit_shape(commit_shape).map_err(|error| error.at_transaction(transaction_id))?;
     let event = committed_event(
         sequence,

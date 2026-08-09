@@ -231,6 +231,40 @@ fn terminal_failure_must_match_the_trace_completion() {
     }
 }
 
+#[test]
+fn terminal_trace_accepts_a_structured_identity_mismatch() {
+    let (case, replay_config, fault, identity, events, max_bytes) = directed_parts();
+    let mut mismatched = events;
+    mismatched[7] = with_comparison(&mismatched[7], TraceComparisonV1::Mismatch);
+    let fingerprint = FailureFingerprintV1::identity_mismatch(
+        FingerprintLocationV1::Node(crate::semantic::NodePathV1::root()),
+        FingerprintSummaryV1::LifecyclePreserved,
+        FingerprintSummaryV1::LifecycleFresh,
+    )
+    .expect("identity fingerprint should be valid");
+    let failure = ReplayFailureV1::new(TransactionIdV1::new(7), None, fingerprint.clone());
+
+    let trace = LogicalTraceV1::build(
+        case,
+        replay_config,
+        fault,
+        identity,
+        mismatched,
+        Some(failure),
+        max_bytes,
+    )
+    .expect("a terminal identity mismatch should build");
+
+    assert_eq!(trace.termination(), TraceTerminationV1::Mismatch);
+    assert_eq!(
+        trace
+            .failure()
+            .expect("identity mismatch should be retained")
+            .fingerprint(),
+        &fingerprint
+    );
+}
+
 pub(super) fn matching_failure(events: &[TraceEventV1]) -> Option<ReplayFailureV1> {
     let event = events.last()?;
     if event.comparison() == TraceComparisonV1::Match {
