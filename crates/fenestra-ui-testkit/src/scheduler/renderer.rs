@@ -2,15 +2,22 @@ mod ledger;
 mod types;
 
 use fenestra_ui_runtime::prototype::{
-    CompletionWatermark, ControlAdmission, FrameId, FrameWork, RendererEpoch, SchedulerErrorKind,
-    SchedulerInput, SchedulerInputResult, SchedulerTick, SubmissionId, UiScheduler,
+    CompletionWatermark, FrameId, FrameWork, RendererEpoch, SchedulerError, SchedulerErrorKind,
+    SchedulerInput, SchedulerInputResult, SchedulerLane, SchedulerTick, SubmissionId, UiScheduler,
 };
 
 use ledger::RetirementLedgerV1;
 pub use types::{
-    FakeRendererCapacityV1, FakeRendererErrorKindV1, FakeRendererErrorV1, FakeRendererModeV1,
-    FakeRendererOfferOutcomeV1, FakeRendererStatsV1, SyntheticResourceIdV1, SyntheticResourceUseV1,
+    FakeControlDeliveryV1, FakeRendererCapacityV1, FakeRendererErrorKindV1, FakeRendererErrorV1,
+    FakeRendererModeV1, FakeRendererOfferOutcomeV1, FakeRendererStatsV1, SyntheticResourceIdV1,
+    SyntheticResourceUseV1,
 };
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum PendingControlV1 {
+    Completion(CompletionWatermark),
+    Loss(RendererEpoch),
+}
 
 /// Deterministic bounded renderer adapter for scheduler experiments.
 pub struct FakeRendererV1 {
@@ -19,6 +26,7 @@ pub struct FakeRendererV1 {
     ledger: RetirementLedgerV1,
     last_accepted: Option<SubmissionId>,
     completed: Option<CompletionWatermark>,
+    pending_control: Option<PendingControlV1>,
     residence_exceeded: bool,
     last_tick: Option<SchedulerTick>,
 }
@@ -33,6 +41,7 @@ impl FakeRendererV1 {
             ledger: RetirementLedgerV1::new(),
             last_accepted: None,
             completed: None,
+            pending_control: None,
             residence_exceeded: false,
             last_tick: None,
         }
@@ -48,19 +57,15 @@ impl FakeRendererV1 {
         tick: SchedulerTick,
     ) -> Result<FakeRendererOfferOutcomeV1, FakeRendererErrorV1> {
         self.observe_tick(tick)?;
+        self.ensure_no_pending_control()?;
         match mode {
             FakeRendererModeV1::Fail => {
                 self.reject_offer(scheduler, frame.id(), tick)?;
                 Ok(FakeRendererOfferOutcomeV1::Rejected(frame.id()))
             }
             FakeRendererModeV1::Loss => {
-                let result = scheduler
-                    .process_input(SchedulerInput::RendererLost(self.epoch), tick)
-                    .map_err(scheduler_error)?;
-                let SchedulerInputResult::Control(admission) = result else {
-                    return Err(input_order_error());
-                };
-                Ok(FakeRendererOfferOutcomeV1::Loss(admission))
+                let delivery = self.deliver_loss(scheduler, tick)?;
+                Ok(FakeRendererOfferOutcomeV1::Loss(delivery))
             }
             FakeRendererModeV1::Late | FakeRendererModeV1::Immediate => {
                 if let Err(error) = self.ensure_offer_residence(tick) {
@@ -86,12 +91,15 @@ impl FakeRendererV1 {
                 self.last_accepted = Some(submission);
 
                 if mode == FakeRendererModeV1::Immediate {
-                    self.complete(
+                    let completion = self.deliver_completion(
                         scheduler,
                         CompletionWatermark::from_submission(submission),
                         tick,
                     )?;
-                    Ok(FakeRendererOfferOutcomeV1::Completed(submission))
+                    Ok(FakeRendererOfferOutcomeV1::Immediate {
+                        submission,
+                        completion,
+                    })
                 } else {
                     Ok(FakeRendererOfferOutcomeV1::Accepted(submission))
                 }
@@ -105,18 +113,89 @@ impl FakeRendererV1 {
         scheduler: &mut UiScheduler,
         watermark: CompletionWatermark,
         tick: SchedulerTick,
-    ) -> Result<ControlAdmission, FakeRendererErrorV1> {
+    ) -> Result<FakeControlDeliveryV1, FakeRendererErrorV1> {
         self.observe_tick(tick)?;
+        self.ensure_no_pending_control()?;
+        self.deliver_completion(scheduler, watermark, tick)
+    }
+
+    /// Retries the single renderer control retained under runtime backpressure.
+    pub fn retry_control(
+        &mut self,
+        scheduler: &mut UiScheduler,
+        tick: SchedulerTick,
+    ) -> Result<FakeControlDeliveryV1, FakeRendererErrorV1> {
+        self.observe_tick(tick)?;
+        match self.pending_control {
+            Some(PendingControlV1::Completion(watermark)) => {
+                self.deliver_completion(scheduler, watermark, tick)
+            }
+            Some(PendingControlV1::Loss(epoch)) => {
+                self.deliver_loss_for_epoch(scheduler, epoch, tick)
+            }
+            None => Err(input_order_error()),
+        }
+    }
+
+    fn deliver_completion(
+        &mut self,
+        scheduler: &mut UiScheduler,
+        watermark: CompletionWatermark,
+        tick: SchedulerTick,
+    ) -> Result<FakeControlDeliveryV1, FakeRendererErrorV1> {
         let projected = self.ledger.project_completion(watermark)?;
-        let result = scheduler
-            .process_input(SchedulerInput::Complete(watermark), tick)
-            .map_err(scheduler_error)?;
+        let result = match scheduler.process_input(SchedulerInput::Complete(watermark), tick) {
+            Ok(result) => result,
+            Err(error) => {
+                return self.retain_or_error(PendingControlV1::Completion(watermark), error);
+            }
+        };
         let SchedulerInputResult::Control(admission) = result else {
             return Err(input_order_error());
         };
         self.ledger = projected;
         self.completed = Some(watermark);
-        Ok(admission)
+        self.pending_control = None;
+        Ok(FakeControlDeliveryV1::Accepted(admission))
+    }
+
+    fn deliver_loss(
+        &mut self,
+        scheduler: &mut UiScheduler,
+        tick: SchedulerTick,
+    ) -> Result<FakeControlDeliveryV1, FakeRendererErrorV1> {
+        self.deliver_loss_for_epoch(scheduler, self.epoch, tick)
+    }
+
+    fn deliver_loss_for_epoch(
+        &mut self,
+        scheduler: &mut UiScheduler,
+        epoch: RendererEpoch,
+        tick: SchedulerTick,
+    ) -> Result<FakeControlDeliveryV1, FakeRendererErrorV1> {
+        let result = match scheduler.process_input(SchedulerInput::RendererLost(epoch), tick) {
+            Ok(result) => result,
+            Err(error) => return self.retain_or_error(PendingControlV1::Loss(epoch), error),
+        };
+        let SchedulerInputResult::Control(admission) = result else {
+            return Err(input_order_error());
+        };
+        self.pending_control = None;
+        Ok(FakeControlDeliveryV1::Accepted(admission))
+    }
+
+    fn retain_or_error(
+        &mut self,
+        control: PendingControlV1,
+        error: SchedulerError,
+    ) -> Result<FakeControlDeliveryV1, FakeRendererErrorV1> {
+        let kind = error.kind();
+        if kind == SchedulerErrorKind::CapacityExceeded(SchedulerLane::Controls) {
+            self.pending_control = Some(control);
+            Ok(FakeControlDeliveryV1::Retained(kind))
+        } else {
+            Err(scheduler_error(error))
+        }
     }
 
     /// Returns bounded fake retirement accounting.
@@ -129,6 +208,15 @@ impl FakeRendererV1 {
             latest_tick: self.ledger.latest_tick(),
             last_accepted: self.last_accepted,
             completed: self.completed,
+            has_pending_control: self.pending_control.is_some(),
+        }
+    }
+
+    fn ensure_no_pending_control(&self) -> Result<(), FakeRendererErrorV1> {
+        if self.pending_control.is_some() {
+            Err(input_order_error())
+        } else {
+            Ok(())
         }
     }
 
@@ -182,7 +270,7 @@ impl FakeRendererV1 {
     }
 }
 
-fn scheduler_error(error: fenestra_ui_runtime::prototype::SchedulerError) -> FakeRendererErrorV1 {
+fn scheduler_error(error: SchedulerError) -> FakeRendererErrorV1 {
     FakeRendererErrorV1::new(FakeRendererErrorKindV1::Scheduler(error.kind()))
 }
 

@@ -3,7 +3,7 @@ mod renderer;
 
 pub use clock::{FakeClockDomainV1, FakeClockErrorKindV1, FakeClockErrorV1, FakeClockV1};
 pub use renderer::{
-    FakeRendererCapacityV1, FakeRendererErrorKindV1, FakeRendererErrorV1, FakeRendererModeV1,
-    FakeRendererOfferOutcomeV1, FakeRendererStatsV1, FakeRendererV1, SyntheticResourceIdV1,
-    SyntheticResourceUseV1,
+    FakeControlDeliveryV1, FakeRendererCapacityV1, FakeRendererErrorKindV1, FakeRendererErrorV1,
+    FakeRendererModeV1, FakeRendererOfferOutcomeV1, FakeRendererStatsV1, FakeRendererV1,
+    SyntheticResourceIdV1, SyntheticResourceUseV1,
 };

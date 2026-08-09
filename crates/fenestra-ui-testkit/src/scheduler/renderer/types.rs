@@ -109,12 +109,26 @@ pub enum FakeRendererModeV1 {
 pub enum FakeRendererOfferOutcomeV1 {
     /// The offer became an accepted late submission.
     Accepted(SubmissionId),
-    /// The offer was accepted and its completion control was admitted.
-    Completed(SubmissionId),
+    /// The offer was accepted and its immediate completion was handled.
+    Immediate {
+        /// The accepted renderer submission.
+        submission: SubmissionId,
+        /// The admitted or retained completion control.
+        completion: FakeControlDeliveryV1,
+    },
     /// The offer was rejected without creating a submission.
     Rejected(FrameId),
-    /// Renderer loss entered the runtime control lane.
-    Loss(ControlAdmission),
+    /// Renderer loss was admitted or retained for a later retry.
+    Loss(FakeControlDeliveryV1),
+}
+
+/// Result of atomically attempting one fake renderer control delivery.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FakeControlDeliveryV1 {
+    /// The runtime control lane accepted or recognized the control.
+    Accepted(ControlAdmission),
+    /// Control capacity rejected the record, so the fake retained it.
+    Retained(SchedulerErrorKind),
 }
 
 /// Closed failures produced by the bounded fake renderer.
@@ -172,6 +186,7 @@ pub struct FakeRendererStatsV1 {
     pub(super) latest_tick: Option<SchedulerTick>,
     pub(super) last_accepted: Option<SubmissionId>,
     pub(super) completed: Option<CompletionWatermark>,
+    pub(super) has_pending_control: bool,
 }
 
 impl FakeRendererStatsV1 {
@@ -209,5 +224,11 @@ impl FakeRendererStatsV1 {
     #[must_use]
     pub const fn completed(self) -> Option<CompletionWatermark> {
         self.completed
+    }
+
+    /// Reports whether one renderer control is retained for explicit retry.
+    #[must_use]
+    pub const fn has_pending_control(self) -> bool {
+        self.has_pending_control
     }
 }
