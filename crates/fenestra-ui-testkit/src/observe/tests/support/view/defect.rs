@@ -54,6 +54,14 @@ pub(in crate::observe::tests) enum ViewDefectV1 {
         fragment: FragmentPathV1,
         count: usize,
     },
+    NodeAlias {
+        source: NodePathV1,
+        target: NodePathV1,
+    },
+    FragmentAlias {
+        source: FragmentPathV1,
+        target: FragmentPathV1,
+    },
 }
 
 impl From<NodeViewDefectV1> for ViewDefectV1 {
@@ -111,6 +119,15 @@ pub(super) enum ResolvedViewDefectV1 {
         fragment: FragmentId,
         count: usize,
     },
+    NodeAlias {
+        source: NodeId,
+        target: NodeId,
+    },
+    FragmentAlias {
+        source: FragmentId,
+        target_owner: NodeId,
+        target_descriptor: StructuralRegionId,
+    },
 }
 
 pub(super) fn resolve_defect(
@@ -167,6 +184,21 @@ pub(super) fn resolve_defect(
             ResolvedViewDefectV1::ReportedKeyedCount {
                 fragment: resolve_fragment(identities, &fragment),
                 count,
+            }
+        }
+        ViewDefectV1::NodeAlias { source, target } => ResolvedViewDefectV1::NodeAlias {
+            source: resolve_node(identities, &source),
+            target: resolve_node(identities, &target),
+        },
+        ViewDefectV1::FragmentAlias { source, target } => {
+            let target_descriptor = expected
+                .fragment(&target)
+                .expect("semantic target fragment should exist")
+                .descriptor();
+            ResolvedViewDefectV1::FragmentAlias {
+                source: resolve_fragment(identities, &source),
+                target_owner: resolve_node(identities, target.owner()),
+                target_descriptor,
             }
         }
     }

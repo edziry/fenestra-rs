@@ -117,7 +117,9 @@ impl SnapshotViewV1 for DefectViewV1<'_> {
                 return *observed;
             }
         }
-        self.snapshot.parent(node)
+        self.snapshot
+            .parent(node)
+            .map(|parent| self.aliased_node(parent))
     }
 
     fn child_count(&self, node: NodeId) -> Option<usize> {
@@ -146,7 +148,11 @@ impl SnapshotViewV1 for DefectViewV1<'_> {
                 } if node == *target => swapped_index(index, *left, *right),
                 _ => index,
             });
-        self.snapshot.children(node)?.get(index).copied()
+        self.snapshot
+            .children(node)?
+            .get(index)
+            .copied()
+            .map(|child| self.aliased_node(child))
     }
 
     fn fragment(
@@ -164,6 +170,18 @@ impl SnapshotViewV1 for DefectViewV1<'_> {
             )
         }) {
             return None;
+        }
+        for defect in &self.defects {
+            if let ResolvedViewDefectV1::FragmentAlias {
+                source,
+                target_owner,
+                target_descriptor,
+            } = defect
+                && owner == *target_owner
+                && descriptor == *target_descriptor
+            {
+                return Some(*source);
+            }
         }
         self.snapshot.fragment(owner, descriptor)
     }
@@ -196,6 +214,18 @@ impl SnapshotViewV1 for DefectViewV1<'_> {
                 } if fragment == *target => swapped_index(index, *left, *right),
                 _ => index,
             });
-        self.snapshot.keyed_members(fragment)?.nth(index)
+        self.snapshot
+            .keyed_members(fragment)?
+            .nth(index)
+            .map(|(key, node)| (key, self.aliased_node(node)))
+    }
+}
+
+impl DefectViewV1<'_> {
+    fn aliased_node(&self, node: NodeId) -> NodeId {
+        self.defects.iter().fold(node, |node, defect| match defect {
+            ResolvedViewDefectV1::NodeAlias { source, target } if node == *target => *source,
+            _ => node,
+        })
     }
 }

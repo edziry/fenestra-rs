@@ -1,3 +1,4 @@
+mod aliases;
 mod counts;
 mod fields;
 mod structure;
