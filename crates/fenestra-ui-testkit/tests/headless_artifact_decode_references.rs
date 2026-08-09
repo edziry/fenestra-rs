@@ -68,6 +68,55 @@ fn ordinary_mapped_frame_and_control_fields_match_between_traces() {
 }
 
 #[test]
+fn scheduler_step_rejects_common_fields_that_are_not_applicable() {
+    let canonical = support::canonical_bytes();
+    for (headless, scheduler, field) in [
+        ("h-event|1|4|", "s-event|1|0|", 11),
+        ("h-event|1|4|", "s-event|1|0|", 12),
+        ("h-event|1|7|", "s-event|1|2|", 11),
+        ("h-event|1|7|", "s-event|1|2|", 12),
+        ("h-event|1|9|", "s-event|1|3|", 11),
+        ("h-event|1|9|", "s-event|1|3|", 12),
+        ("h-event|1|5|", "s-event|1|1|", 11),
+        ("h-event|1|5|", "s-event|1|1|", 12),
+    ] {
+        let scheduler_field = field + 1;
+        let changed = mapped_common(&canonical, headless, scheduler, field, scheduler_field, "0");
+        support::assert_decode_error(
+            &changed,
+            Kind::MalformedRecord,
+            Some(support::line_number(&canonical, scheduler)),
+        );
+    }
+}
+
+#[test]
+fn scheduler_step_requires_common_fields_that_it_derives() {
+    let canonical = support::canonical_bytes();
+    for (headless, scheduler, headless_field, scheduler_field) in [
+        ("h-event|1|27|", "s-event|1|17|", 11, 12),
+        ("h-event|1|52|", "s-event|1|38|", 12, 13),
+        ("h-event|1|28|", "s-event|1|18|", 11, 12),
+        ("h-event|1|38|", "s-event|1|25|", 11, 12),
+        ("h-event|1|41|", "s-event|1|28|", 12, 13),
+    ] {
+        let changed = mapped_common(
+            &canonical,
+            headless,
+            scheduler,
+            headless_field,
+            scheduler_field,
+            "-",
+        );
+        support::assert_decode_error(
+            &changed,
+            Kind::MalformedRecord,
+            Some(support::line_number(&canonical, scheduler)),
+        );
+    }
+}
+
+#[test]
 fn frame_control_submission_and_watermark_references_are_coherent() {
     let canonical = support::canonical_bytes();
     let cases = [
@@ -131,6 +180,23 @@ fn semantically_wrong_but_resolved_trace_values_are_preserved_for_verification()
 }
 
 #[test]
+fn fixture_valid_but_finally_absent_key_path_is_preserved_for_verification() {
+    let canonical = support::canonical_bytes();
+    let text = std::str::from_utf8(&canonical).expect("canonical artifact should be ASCII");
+    assert_eq!(text.matches("root/s:0/m:1:30").count(), 4);
+    let changed = text
+        .replace("root/s:0/m:1:30", "root/s:0/m:1:20")
+        .into_bytes();
+    let decoded = support::decode(&changed);
+
+    assert_eq!(
+        fenestra_ui_testkit::prototype::encode_headless_artifact_v1(&decoded)
+            .expect("fixture-valid projection paths should re-encode"),
+        changed
+    );
+}
+
+#[test]
 fn duplicate_and_derived_projection_paths_must_resolve() {
     let canonical = support::canonical_bytes();
     let duplicate =
@@ -154,7 +220,7 @@ fn renderer_loss_is_the_only_mapped_event_with_a_headless_only_frame() {
     support::assert_decode_error(&wrong_loss_frame, Kind::InvalidReference, Some(64));
 
     let scheduler_claims_frame = support::set_field(&canonical, "s-event|1|34|", 12, "3");
-    support::assert_decode_error(&scheduler_claims_frame, Kind::InvalidReference, Some(107));
+    support::assert_decode_error(&scheduler_claims_frame, Kind::MalformedRecord, Some(107));
 
     let shutdown_claims_frame = support::set_field(&canonical, "h-event|1|49|", 11, "3");
     support::assert_decode_error(&shutdown_claims_frame, Kind::InvalidReference, Some(65));
@@ -219,6 +285,18 @@ fn shift_all_generations(bytes: &[u8]) -> Vec<u8> {
         output.push('\n');
     }
     output.into_bytes()
+}
+
+fn mapped_common(
+    bytes: &[u8],
+    headless: &str,
+    scheduler: &str,
+    headless_field: usize,
+    scheduler_field: usize,
+    value: &str,
+) -> Vec<u8> {
+    let changed = support::set_field(bytes, headless, headless_field, value);
+    support::set_field(&changed, scheduler, scheduler_field, value)
 }
 
 fn shift_all_surfaces(bytes: &[u8]) -> Vec<u8> {
