@@ -42,6 +42,10 @@ pub mod prototype {
     pub use crate::identity::IdentitySummaryV1;
     pub use crate::model::clean_rebuild_v1;
     pub use crate::observe::observe_snapshot_v1;
+    pub use crate::reducer::{
+        ReducerConfigV1, ReducerError, ReducerErrorKind, ReductionCompletionV1, ReductionResultV1,
+        reduce_failure_case_v1,
+    };
     pub use crate::replay::{
         ReplayReportV1, replay_case_v1, replay_case_with_fault_v1, replay_case_with_trace_v1,
     };
@@ -57,8 +61,7 @@ pub mod prototype {
     pub use crate::wire::{
         ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactEncodeError,
         ArtifactFixtureMetadataV1, ArtifactLimitKind, ArtifactReductionV1, ArtifactReplayConfigV1,
-        CaseDecodeContextV1, CountKind, FailureArtifactV1, ReductionCompletionV1, SectionKind,
-        VersionKind, decode_case_v1, decode_failure_artifact_v1, encode_case_v1,
-        encode_failure_artifact_v1,
+        CaseDecodeContextV1, CountKind, FailureArtifactV1, SectionKind, VersionKind,
+        decode_case_v1, decode_failure_artifact_v1, encode_case_v1, encode_failure_artifact_v1,
     };
 }

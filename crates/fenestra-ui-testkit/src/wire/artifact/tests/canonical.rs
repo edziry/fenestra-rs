@@ -1,8 +1,8 @@
 use fenestra_ui_ir::prototype::{InvalidationClass, InvalidationSet};
 
 use super::super::{
-    ArtifactFixtureMetadataV1, ArtifactReductionV1, FailureArtifactV1, ReductionCompletionV1,
-    decode_failure_artifact_v1, encode_failure_artifact_v1,
+    ArtifactFixtureMetadataV1, ArtifactReductionV1, FailureArtifactV1, decode_failure_artifact_v1,
+    encode_failure_artifact_v1,
 };
 use super::support::canonical_structural_artifact;
 use crate::case::{OperationIdV1, SemanticOperationV1, TransactionIdV1};
@@ -11,6 +11,7 @@ use crate::fingerprint::{
     FailureFingerprintKindV1, FingerprintFieldV1, FingerprintLocationV1, FingerprintSummaryV1,
 };
 use crate::fixture::RuntimeOracleFixtureV1;
+use crate::reducer::ReductionCompletionV1;
 use crate::semantic::{FragmentPathV1, NodePathV1};
 use crate::trace::{TraceComparisonV1, TraceFaultV1, TraceOutcomeV1};
 use crate::wire::case::encode_case_v1;

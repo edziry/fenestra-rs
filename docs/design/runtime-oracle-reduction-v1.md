@@ -4,16 +4,17 @@ Status: active
 Work unit: WU-0005
 Branch: `test/runtime-oracles`
 Research baseline: `fenestra-research` commit `176c42139776ed9f1ef879cd135bddadaf12a9da`
-Last updated: 2026-08-08
+Last updated: 2026-08-09
 
 ## Input and budget
 
 Reducer input is a structurally and semantically valid failing `GeneratedCaseV1`
-plus its exact `FailureFingerprintV1` and fault. Every candidate starts from a
-fresh registered fixture. One evaluation means one replay attempt; invalid,
-duplicate, nonmatching, and accepted candidates consume the budget. A transform
-that is not strictly smaller is skipped without consuming budget. No evaluated-
-case cache or unbounded deduplication set is retained.
+plus its exact `ReplayFailureV1` and fault. The replay failure retains the
+fingerprint and its transaction and optional operation IDs. Every candidate
+starts from a fresh registered fixture. One evaluation means one replay
+attempt; invalid, duplicate, nonmatching, and accepted candidates consume the
+budget. A transform that is not strictly smaller is skipped without consuming
+budget. No evaluated-case cache or unbounded deduplication set is retained.
 
 `ReducerConfigV1.max_evaluations` is canonical `u32` in `1..=4096`; the known
 artifact uses `4096`. If the final permitted evaluation reproduces the failure,
