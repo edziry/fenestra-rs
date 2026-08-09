@@ -1,4 +1,5 @@
 mod frame;
+mod stats;
 mod submission;
 mod types;
 
@@ -14,11 +15,11 @@ pub use frame::{
     SubmissionId,
 };
 use frame::{SubmittedFrame, VisualState, VisualWork};
+pub use stats::{QueueStats, SchedulerStats};
 use types::{CONTROL_ENVELOPE_BYTES, VISUAL_ENVELOPE_BYTES};
 pub use types::{
-    QueueCapacity, QueueStats, ScheduledCommit, SchedulerAction, SchedulerCapacity, SchedulerError,
-    SchedulerErrorKind, SchedulerLane, SchedulerState, SchedulerStats, SchedulerTick,
-    VisualCancelResult,
+    QueueCapacity, ScheduledCommit, SchedulerAction, SchedulerCapacity, SchedulerError,
+    SchedulerErrorKind, SchedulerLane, SchedulerState, SchedulerTick, VisualCancelResult,
 };
 
 /// Single-owner bounded scheduler around one logical UI runtime.
