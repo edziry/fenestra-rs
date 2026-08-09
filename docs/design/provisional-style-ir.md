@@ -1,6 +1,6 @@
 # Provisional style IR plan
 
-Status: active
+Status: complete locally
 Work unit: WU-0007
 Branch: `feat/provisional-style-ir`
 Research baseline: `fenestra-research` commit `176c42139776ed9f1ef879cd135bddadaf12a9da`
