@@ -2,9 +2,10 @@ mod support;
 
 use fenestra_ui_ir::prototype::PropertyValue;
 use fenestra_ui_runtime::prototype::{
-    CapacityKind, CompletionWatermark, FrameId, FrameWork, QueueCapacity, RendererEpoch,
-    SchedulerAction, SchedulerCapacity, SchedulerErrorKind, SchedulerInput, SchedulerInputResult,
-    SchedulerTick, SubmissionId, TransactionErrorKind, UiRuntime, UiScheduler,
+    CapacityKind, CompletionWatermark, ControlAdmission, ControlSequence, FrameId, FrameWork,
+    QueueCapacity, RendererEpoch, SchedulerAction, SchedulerCapacity, SchedulerErrorKind,
+    SchedulerInput, SchedulerInputResult, SchedulerTick, SubmissionId, TransactionErrorKind,
+    UiRuntime, UiScheduler,
 };
 
 use support::{WIDTH, capacity, construction, layout};
@@ -69,6 +70,23 @@ fn accept_offer(scheduler: &mut UiScheduler, frame: FrameId, tick: u64) -> Submi
         panic!("acceptance should return the submission identity");
     };
     submission
+}
+
+fn admit_completion(
+    scheduler: &mut UiScheduler,
+    watermark: CompletionWatermark,
+    tick: u64,
+) -> ControlSequence {
+    let result = scheduler
+        .process_input(
+            SchedulerInput::Complete(watermark),
+            SchedulerTick::new(tick),
+        )
+        .expect("completion control should be admitted");
+    let SchedulerInputResult::Control(ControlAdmission::Accepted(sequence)) = result else {
+        panic!("new completion should receive one control sequence");
+    };
+    sequence
 }
 
 fn submit_width(scheduler: &mut UiScheduler, width: i32, base_tick: u64) -> SubmissionId {
@@ -170,15 +188,16 @@ fn slow_renderer_keeps_one_latest_visual_and_completion_releases_a_prefix() {
         Some(SchedulerTick::new(15))
     );
 
-    assert_eq!(
-        scheduler
-            .process_input(
-                SchedulerInput::Complete(CompletionWatermark::from_submission(first)),
-                SchedulerTick::new(16),
-            )
-            .expect("first completion watermark should advance"),
-        SchedulerInputResult::CompletionAdvanced { released: 1 }
+    let first_completion = admit_completion(
+        &mut scheduler,
+        CompletionWatermark::from_submission(first),
+        16,
     );
+    assert_eq!(first_completion.get(), 0);
+    assert_eq!(scheduler.stats().controls().items(), 1);
+    assert_eq!(scheduler.stats().in_flight().items(), 2);
+    assert_eq!(next_action(&mut scheduler, 16), None);
+    assert_eq!(scheduler.stats().controls().items(), 0);
     assert_eq!(scheduler.stats().in_flight().items(), 1);
 
     let latest = take_offer(&mut scheduler, 16);
@@ -188,15 +207,10 @@ fn slow_renderer_keeps_one_latest_visual_and_completion_releases_a_prefix() {
     assert_eq!(scheduler.stats().in_flight().items(), 2);
 
     let final_watermark = CompletionWatermark::from_submission(third);
-    assert_eq!(
-        scheduler
-            .process_input(
-                SchedulerInput::Complete(final_watermark),
-                SchedulerTick::new(18),
-            )
-            .expect("completion should release the accepted prefix"),
-        SchedulerInputResult::CompletionAdvanced { released: 2 }
-    );
+    let final_completion = admit_completion(&mut scheduler, final_watermark, 18);
+    assert_eq!(final_completion.get(), 1);
+    assert_eq!(scheduler.stats().in_flight().items(), 2);
+    assert_eq!(next_action(&mut scheduler, 18), None);
     assert_eq!(scheduler.stats().in_flight().items(), 0);
     assert_eq!(
         scheduler
@@ -205,8 +219,9 @@ fn slow_renderer_keeps_one_latest_visual_and_completion_releases_a_prefix() {
                 SchedulerTick::new(18),
             )
             .expect("equal completion should be idempotent"),
-        SchedulerInputResult::CompletionUnchanged
+        SchedulerInputResult::Control(ControlAdmission::AlreadyAccepted(final_completion))
     );
+    assert_eq!(scheduler.stats().controls().items(), 0);
 
     for (watermark, expected) in [
         (
@@ -260,15 +275,15 @@ fn completion_releases_the_snapshot_that_blocks_a_later_publication() {
         ))
     );
 
-    assert_eq!(
-        scheduler
-            .process_input(
-                SchedulerInput::Complete(CompletionWatermark::from_submission(first)),
-                SchedulerTick::new(17),
-            )
-            .expect("completion should release the first submitted snapshot"),
-        SchedulerInputResult::CompletionAdvanced { released: 1 }
+    let completion = admit_completion(
+        &mut scheduler,
+        CompletionWatermark::from_submission(first),
+        17,
     );
+    assert_eq!(completion.get(), 0);
+    assert_eq!(scheduler.stats().in_flight().items(), 2);
+    assert_eq!(next_action(&mut scheduler, 17), None);
+    assert_eq!(scheduler.stats().in_flight().items(), 1);
 
     let mut unblocked = scheduler.begin_transaction();
     unblocked

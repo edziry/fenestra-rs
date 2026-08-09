@@ -4,8 +4,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use fenestra_ui_ir::prototype::PropertyValue;
 use fenestra_ui_runtime::prototype::{
-    CallbackFinish, QueueCapacity, SchedulerAction, SchedulerCapacity, SchedulerErrorKind,
-    SchedulerLane, SchedulerState, SchedulerTick, UiRuntime, UiScheduler,
+    CallbackFinish, ControlAdmission, QueueCapacity, SchedulerAction, SchedulerCapacity,
+    SchedulerErrorKind, SchedulerInput, SchedulerInputResult, SchedulerLane, SchedulerState,
+    SchedulerTick, UiRuntime, UiScheduler,
 };
 
 use support::{WIDTH, capacity, construction};
@@ -160,6 +161,22 @@ fn empty_and_shutdown_only_callbacks_do_not_require_deferred_capacity() {
     assert_eq!(shutdown.state(), SchedulerState::ShutdownQueued);
     assert_eq!(shutdown.stats().controls().items(), 1);
     assert_eq!(shutdown.stats().deferred().items(), 0);
+
+    let result = shutdown
+        .process_input(SchedulerInput::RequestShutdown, SchedulerTick::new(1))
+        .expect("explicit duplicate should observe the callback latch");
+    let SchedulerInputResult::Control(ControlAdmission::AlreadyAccepted(sequence)) = result else {
+        panic!("callback shutdown and explicit shutdown must share one control");
+    };
+    assert_eq!(sequence.get(), 0);
+    assert_eq!(
+        shutdown
+            .next_action(SchedulerTick::new(1))
+            .expect("callback shutdown should remain deliverable"),
+        Some(SchedulerAction::StopRenderer(sequence))
+    );
+    assert_eq!(shutdown.state(), SchedulerState::Stopped);
+    assert_eq!(shutdown.stats().controls().items(), 0);
 }
 
 #[test]

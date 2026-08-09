@@ -2,9 +2,9 @@ mod support;
 
 use fenestra_ui_ir::prototype::PropertyValue;
 use fenestra_ui_runtime::prototype::{
-    CompletionWatermark, QueueCapacity, SchedulerAction, SchedulerCapacity, SchedulerErrorKind,
-    SchedulerInput, SchedulerInputResult, SchedulerLane, SchedulerState, SchedulerTick,
-    SubmissionId, UiRuntime, UiScheduler, VisualCancelResult,
+    CompletionWatermark, ControlAdmission, ControlSequence, QueueCapacity, SchedulerAction,
+    SchedulerCapacity, SchedulerErrorKind, SchedulerInput, SchedulerInputResult, SchedulerLane,
+    SchedulerState, SchedulerTick, SubmissionId, UiRuntime, UiScheduler, VisualCancelResult,
 };
 
 use support::{WIDTH, capacity, construction};
@@ -72,6 +72,23 @@ fn submit_width(scheduler: &mut UiScheduler, width: i32, base_tick: u64) -> Subm
     submission
 }
 
+fn admit_completion(
+    scheduler: &mut UiScheduler,
+    submission: SubmissionId,
+    tick: u64,
+) -> ControlSequence {
+    let result = scheduler
+        .process_input(
+            SchedulerInput::Complete(CompletionWatermark::from_submission(submission)),
+            SchedulerTick::new(tick),
+        )
+        .expect("completion control should remain admissible");
+    let SchedulerInputResult::Control(ControlAdmission::Accepted(sequence)) = result else {
+        panic!("new completion should receive one control sequence");
+    };
+    sequence
+}
+
 #[test]
 fn item_and_byte_ceilings_independently_defer_the_next_offer() {
     for in_flight in [QueueCapacity::new(1, 80, 8), QueueCapacity::new(2, 40, 8)] {
@@ -101,12 +118,15 @@ fn item_and_byte_ceilings_independently_defer_the_next_offer() {
         assert_eq!(scheduler.stats().in_flight().items(), 1);
         assert_eq!(scheduler.stats().in_flight().accounted_bytes(), 40);
 
-        scheduler
-            .process_input(
-                SchedulerInput::Complete(CompletionWatermark::from_submission(first)),
-                SchedulerTick::new(14),
-            )
-            .expect("completion should open the constrained submission lane");
+        let completion = admit_completion(&mut scheduler, first, 14);
+        assert_eq!(completion.get(), 0);
+        assert_eq!(scheduler.stats().in_flight().items(), 1);
+        assert_eq!(
+            scheduler
+                .next_action(SchedulerTick::new(14))
+                .expect("completion should process before visual work"),
+            None
+        );
         assert!(matches!(
             scheduler
                 .next_action(SchedulerTick::new(14))
@@ -231,25 +251,25 @@ fn stalled_submission_stays_retained_but_late_completion_remains_admissible() {
     assert_eq!(scheduler.stats().in_flight().items(), 2);
     assert_eq!(scheduler.stats().in_flight().accounted_bytes(), 80);
 
+    let first_completion = admit_completion(&mut scheduler, first, 21);
+    assert_eq!(first_completion.get(), 0);
+    assert_eq!(scheduler.stats().in_flight().items(), 2);
     assert_eq!(
         scheduler
-            .process_input(
-                SchedulerInput::Complete(CompletionWatermark::from_submission(first)),
-                SchedulerTick::new(21),
-            )
-            .expect("completion remains admissible after residence pressure"),
-        SchedulerInputResult::CompletionAdvanced { released: 1 }
+            .next_action(SchedulerTick::new(21))
+            .expect("completion must process after residence pressure"),
+        None
     );
     assert_eq!(scheduler.stats().in_flight().items(), 1);
     assert_eq!(scheduler.stats().in_flight().accounted_bytes(), 40);
+    let second_completion = admit_completion(&mut scheduler, second, 21);
+    assert_eq!(second_completion.get(), 1);
+    assert_eq!(scheduler.stats().in_flight().items(), 1);
     assert_eq!(
         scheduler
-            .process_input(
-                SchedulerInput::Complete(CompletionWatermark::from_submission(second)),
-                SchedulerTick::new(21),
-            )
+            .next_action(SchedulerTick::new(21))
             .expect("the final accepted submission should still complete"),
-        SchedulerInputResult::CompletionAdvanced { released: 1 }
+        None
     );
     assert_eq!(scheduler.stats().in_flight().items(), 0);
     assert_eq!(scheduler.state(), SchedulerState::Faulted);
