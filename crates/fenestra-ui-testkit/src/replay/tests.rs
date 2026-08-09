@@ -18,6 +18,8 @@ use super::commit::{
 };
 use super::replay_case_v1;
 
+mod observation;
+
 #[test]
 fn harness_limits_precede_empty_transaction_semantics() {
     let fixture = RuntimeOracleFixtureV1::build().expect("fixture should validate");

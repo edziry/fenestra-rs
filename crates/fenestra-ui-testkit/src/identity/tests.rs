@@ -12,6 +12,7 @@ use crate::observe::observe_snapshot_indexed_v1;
 use crate::semantic::{FragmentPathV1, NodePathV1};
 
 mod atomicity;
+mod initial;
 mod lifecycle;
 
 struct RemovalTransition {
