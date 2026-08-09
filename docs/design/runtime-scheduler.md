@@ -1,6 +1,6 @@
 # Bounded runtime scheduler plan
 
-Status: active
+Status: complete locally
 Work unit: WU-0006
 Branch: `feat/runtime-scheduler`
 Research baseline: `fenestra-research` commit `176c42139776ed9f1ef879cd135bddadaf12a9da`
@@ -279,7 +279,9 @@ automatic clock.
 - open nested callback scopes;
 - stage a reentrant mutation and query the captured generation;
 - request shutdown during a callback;
-- retain and retry a control rejected by typed backpressure.
+- retain at most one frame-ready observation across transient typed
+  backpressure from an earlier accepted control, retry it without replacement,
+  and cancel it after a terminal transition.
 
 `FakeRendererV1` can complete immediately, retain a bounded late submission,
 advance an ordered completion watermark to a selected token, or inject loss.
@@ -302,7 +304,7 @@ backend recovery.
 The testkit owns a bounded typed `SchedulerTraceV1`. Its
 `SchedulerTraceCapacityV1` contains maximum events and accounted bytes. One V1
 event costs 96 accounted bytes. Recording checks item and byte addition before
-append; a full trace returns a typed harness failure and retains the accepted
+append; a full trace returns a typed trace failure and retains the accepted
 prefix. The registered stress fixture allows 256 events and 24,576 bytes.
 Each event records:
 
