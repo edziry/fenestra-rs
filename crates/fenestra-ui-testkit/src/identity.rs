@@ -268,3 +268,6 @@ fn identity_error() -> HarnessError {
 fn arithmetic_error() -> HarnessError {
     HarnessError::new(HarnessErrorKind::ArithmeticExhausted)
 }
+
+#[cfg(test)]
+mod tests;

@@ -50,6 +50,39 @@ fn identity_fingerprint_preserves_expected_before_observed() {
 }
 
 #[test]
+fn identity_constructor_accepts_node_and_fragment_locations() {
+    let node = NodePathV1::root().member(1, 7);
+    let fragment = FragmentPathV1::new(node.clone(), 1);
+
+    for location in [
+        FingerprintLocationV1::Node(node),
+        FingerprintLocationV1::Fragment(fragment),
+    ] {
+        let fingerprint = FailureFingerprintV1::identity_mismatch(
+            location.clone(),
+            FingerprintSummaryV1::LifecyclePreserved,
+            FingerprintSummaryV1::LifecycleFresh,
+        )
+        .expect("legal identity mismatch should build");
+
+        assert_eq!(
+            fingerprint.kind(),
+            FailureFingerprintKindV1::IdentityMismatch
+        );
+        assert_eq!(fingerprint.location(), &location);
+        assert_eq!(fingerprint.field(), FingerprintFieldV1::IdentityLifecycle);
+        assert_eq!(
+            fingerprint.expected(),
+            &FingerprintSummaryV1::LifecyclePreserved
+        );
+        assert_eq!(
+            fingerprint.observed(),
+            &FingerprintSummaryV1::LifecycleFresh
+        );
+    }
+}
+
+#[test]
 fn fingerprint_parts_reject_equal_or_illegal_combinations() {
     let equal = FailureFingerprintV1::from_parts(
         FailureFingerprintKindV1::StateMismatch,
