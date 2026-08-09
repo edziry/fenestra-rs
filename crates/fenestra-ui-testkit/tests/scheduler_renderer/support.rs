@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use fenestra_ui_ir::prototype::{InvalidationSet, PropertyId, PropertyValue};
 use fenestra_ui_runtime::prototype::{
     FrameWork, QueueCapacity, RuntimeCapacity, SchedulerAction, SchedulerCapacity, SchedulerInput,
@@ -8,6 +10,10 @@ use fenestra_ui_testkit::prototype::RuntimeOracleFixtureV1;
 const WIDTH: PropertyId = PropertyId::new(0);
 
 pub fn scheduler() -> UiScheduler {
+    scheduler_with_controls(QueueCapacity::new(4, 128, 100))
+}
+
+pub fn scheduler_with_controls(controls: QueueCapacity) -> UiScheduler {
     let fixture = RuntimeOracleFixtureV1::build().expect("fixture should validate");
     let runtime = UiRuntime::new(
         fixture.construction().clone(),
@@ -18,7 +24,7 @@ pub fn scheduler() -> UiScheduler {
         runtime,
         SchedulerCapacity::new(
             QueueCapacity::new(1, 80, 100),
-            QueueCapacity::new(4, 128, 100),
+            controls,
             QueueCapacity::new(1, 40, 100),
             QueueCapacity::new(2, 80, 100),
         ),

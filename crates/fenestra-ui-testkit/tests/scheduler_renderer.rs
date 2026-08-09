@@ -6,7 +6,7 @@ use fenestra_ui_runtime::prototype::{
     SchedulerTick,
 };
 use fenestra_ui_testkit::prototype::{
-    FakeRendererCapacityV1, FakeRendererErrorKindV1, FakeRendererModeV1,
+    FakeControlDeliveryV1, FakeRendererCapacityV1, FakeRendererErrorKindV1, FakeRendererModeV1,
     FakeRendererOfferOutcomeV1, FakeRendererV1, SyntheticResourceIdV1, SyntheticResourceUseV1,
 };
 
@@ -118,7 +118,10 @@ fn retirement_item_and_byte_preflight_is_atomic_with_an_existing_record() {
                 SchedulerTick::new(2),
             )
             .expect("completion should remain admissible");
-        assert!(matches!(admission, ControlAdmission::Accepted(_)));
+        assert!(matches!(
+            admission,
+            FakeControlDeliveryV1::Accepted(ControlAdmission::Accepted(_))
+        ));
         assert_eq!(renderer.stats().items(), 0);
         process_control(&mut scheduler, 2);
         assert_eq!(scheduler.stats().in_flight().items(), 0);
@@ -160,7 +163,10 @@ fn ordered_completion_releases_only_prefixes_and_invalid_inputs_are_atomic() {
     let first_admission = renderer
         .complete(&mut scheduler, first_watermark, SchedulerTick::new(3))
         .expect("first prefix should complete");
-    assert!(matches!(first_admission, ControlAdmission::Accepted(_)));
+    assert!(matches!(
+        first_admission,
+        FakeControlDeliveryV1::Accepted(ControlAdmission::Accepted(_))
+    ));
     assert_eq!(renderer.stats().items(), 1);
     assert_eq!(scheduler.stats().in_flight().items(), 2);
     assert_eq!(scheduler.stats().controls().items(), 1);
@@ -170,7 +176,7 @@ fn ordered_completion_releases_only_prefixes_and_invalid_inputs_are_atomic() {
         renderer
             .complete(&mut scheduler, first_watermark, SchedulerTick::new(3))
             .expect("equal completion should be idempotent"),
-        ControlAdmission::AlreadyAccepted(_)
+        FakeControlDeliveryV1::Accepted(ControlAdmission::AlreadyAccepted(_))
     ));
     for (watermark, expected) in [
         (
@@ -218,7 +224,10 @@ fn immediate_completion_is_control_owned_until_the_next_scheduler_turn() {
     let mut renderer = standard_renderer();
     let work = offer_width(&mut scheduler, 130, 1);
 
-    let FakeRendererOfferOutcomeV1::Completed(_submission) = renderer
+    let FakeRendererOfferOutcomeV1::Immediate {
+        submission: _submission,
+        completion: FakeControlDeliveryV1::Accepted(ControlAdmission::Accepted(_)),
+    } = renderer
         .offer(
             &mut scheduler,
             work,
@@ -258,7 +267,9 @@ fn loss_cancels_only_unaccepted_work_and_never_retires_resources() {
     };
     let pending = offer_width(&mut scheduler, 140, 2);
 
-    let FakeRendererOfferOutcomeV1::Loss(ControlAdmission::Accepted(_)) = renderer
+    let FakeRendererOfferOutcomeV1::Loss(FakeControlDeliveryV1::Accepted(
+        ControlAdmission::Accepted(_),
+    )) = renderer
         .offer(
             &mut scheduler,
             pending,
