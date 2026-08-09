@@ -34,7 +34,6 @@ impl ObservedSnapshotV1 {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn normalized(&self) -> &NormalizedStateV1 {
         &self.normalized
     }

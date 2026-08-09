@@ -40,6 +40,12 @@ impl IdentityIndexV1 {
         self.nodes.get(path).copied()
     }
 
+    pub(crate) fn node_path(&self, node: NodeId) -> Option<&NodePathV1> {
+        self.authored_nodes
+            .iter()
+            .find_map(|(path, candidate)| (*candidate == node).then_some(path))
+    }
+
     pub(crate) fn fragment(&self, path: &FragmentPathV1) -> Option<FragmentId> {
         self.fragments.get(path).copied()
     }

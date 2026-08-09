@@ -17,16 +17,16 @@ const HIT_TEST: InvalidationSet = InvalidationSet::from_class(InvalidationClass:
 /// Fixed resource ceilings for the registered runtime-oracle harness.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HarnessLimitsV1 {
-    transactions: usize,
-    operations_per_transaction: usize,
-    operations: usize,
-    live_memberships: usize,
-    path_depth: usize,
-    normalized_nodes: usize,
-    normalized_fragments: usize,
-    normalized_properties: usize,
-    applicable_actions: usize,
-    trace_bytes: usize,
+    pub(crate) transactions: usize,
+    pub(crate) operations_per_transaction: usize,
+    pub(crate) operations: usize,
+    pub(crate) live_memberships: usize,
+    pub(crate) path_depth: usize,
+    pub(crate) normalized_nodes: usize,
+    pub(crate) normalized_fragments: usize,
+    pub(crate) normalized_properties: usize,
+    pub(crate) applicable_actions: usize,
+    pub(crate) trace_bytes: usize,
 }
 
 impl HarnessLimitsV1 {

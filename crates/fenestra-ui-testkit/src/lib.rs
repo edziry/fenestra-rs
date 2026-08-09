@@ -11,6 +11,7 @@ mod failure;
 mod fingerprint;
 mod fixture;
 mod generate;
+mod headless;
 mod identity;
 mod model;
 mod observe;
@@ -40,6 +41,15 @@ pub mod prototype {
     };
     pub use crate::fixture::{HarnessLimitsV1, ReplayConfigV1, RuntimeOracleFixtureV1};
     pub use crate::generate::generate_case_v1;
+    pub use crate::headless::{
+        HeadlessFixtureV1, HeadlessMismatchFieldV1, HeadlessMismatchKindV1,
+        HeadlessMismatchLocationV1, HeadlessMismatchV1, HeadlessOracleV1,
+        HeadlessProjectionFaultV1, NormalizedHeadlessComputedStyleV1, NormalizedHeadlessGeometryV1,
+        NormalizedHeadlessHitRegionV1, NormalizedHeadlessProjectionV1,
+        NormalizedHeadlessSceneRectangleV1, NormalizedHeadlessSemanticV1,
+        ObservedHeadlessProjectionV1, compare_headless_projection_v1,
+        inject_headless_projection_fault_v1, observe_headless_projection_v1,
+    };
     pub use crate::identity::IdentitySummaryV1;
     pub use crate::model::clean_rebuild_v1;
     pub use crate::observe::observe_snapshot_v1;
