@@ -4,6 +4,10 @@ mod capacity;
 mod projection;
 #[path = "scheduler_renderer/support.rs"]
 mod scheduler_support;
+#[path = "scheduler_trace/stress.rs"]
+mod stress;
+#[path = "scheduler_trace/stress_support.rs"]
+mod stress_support;
 
 use fenestra_ui_runtime::prototype::{RendererEpoch, SchedulerTick, UiScheduler};
 use fenestra_ui_testkit::prototype::{
