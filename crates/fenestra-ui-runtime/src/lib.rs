@@ -16,8 +16,10 @@ pub mod prototype {
     pub use crate::runtime::{
         CapacityKind, CommitReceipt, CommittedRuntimeSnapshot, FragmentId, KeyInsertView,
         KeyMoveView, KeyRemoveView, KeyedMemberIter, ManifestEntry, ManifestIter, MutationIter,
-        MutationRecordView, PropertyChangeView, RuntimeCapacity, RuntimeGeneration,
-        RuntimeInitializationError, RuntimeInitializationErrorKind, TransactionError,
-        TransactionErrorKind, UiRuntime, UiTransaction,
+        MutationRecordView, PropertyChangeView, QueueCapacity, QueueStats, RuntimeCapacity,
+        RuntimeGeneration, RuntimeInitializationError, RuntimeInitializationErrorKind,
+        ScheduledCommit, SchedulerAction, SchedulerCapacity, SchedulerError, SchedulerErrorKind,
+        SchedulerLane, SchedulerStats, SchedulerTick, TransactionError, TransactionErrorKind,
+        UiRuntime, UiScheduler, UiTransaction,
     };
 }

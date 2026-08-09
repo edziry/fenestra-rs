@@ -8,6 +8,7 @@ mod expand;
 mod fragment;
 mod instantiate;
 mod mutation;
+mod scheduler;
 mod state;
 mod transaction;
 mod view;
@@ -21,6 +22,10 @@ pub use fragment::FragmentId;
 pub use mutation::{
     KeyInsertView, KeyMoveView, KeyRemoveView, ManifestEntry, ManifestIter, MutationIter,
     MutationRecordView, PropertyChangeView,
+};
+pub use scheduler::{
+    QueueCapacity, QueueStats, ScheduledCommit, SchedulerAction, SchedulerCapacity, SchedulerError,
+    SchedulerErrorKind, SchedulerLane, SchedulerStats, SchedulerTick, UiScheduler,
 };
 pub use state::RuntimeGeneration;
 pub use transaction::{CommitReceipt, UiRuntime, UiTransaction};
