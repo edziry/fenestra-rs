@@ -6,7 +6,7 @@ use super::super::error::{ArtifactDecodeError, ArtifactDecodeErrorKind, CountKin
 use super::super::primitive::{parse_u32, parse_u64};
 use super::super::scan::ScannedLine;
 use super::boundary::{EnvelopeBoundariesV1, SectionBoundaryV1};
-use super::fingerprint::{FailureScopeV1, parse_failure_v1};
+use super::fingerprint::{FailureScopeV1, finish_failure_v1, parse_failure_parts_v1};
 use super::model::{
     ArtifactFixtureMetadataV1, ArtifactReductionV1, ArtifactReplayConfigV1, FailureArtifactV1,
     ReductionCompletionV1,
@@ -35,23 +35,13 @@ fn decode_envelope_v1(
     let original_failure_line = following_line(envelope, original_boundary, 1);
     let reduction_line = following_line(envelope, original_boundary, 2);
     let fault = parse_fault(fault_line)?;
-    let original_failure = parse_failure_v1(original_failure_line)?;
-    require_scope(
-        &original_failure,
-        FailureScopeV1::Original,
-        original_failure_line,
-    )?;
+    let original_failure_parts = parse_failure_parts_v1(original_failure_line)?;
     let reduction = parse_reduction(reduction_line)?;
 
     let minimized_boundary = envelope.minimized();
     let minimized_case = parse_case(minimized_boundary, context)?;
     let minimized_failure_line = following_line(envelope, minimized_boundary, 0);
-    let minimized_failure = parse_failure_v1(minimized_failure_line)?;
-    require_scope(
-        &minimized_failure,
-        FailureScopeV1::Minimized,
-        minimized_failure_line,
-    )?;
+    let minimized_failure_parts = parse_failure_parts_v1(minimized_failure_line)?;
 
     let trace_boundary = envelope.trace();
     let trace_declaration = parse_trace_declaration(trace_boundary.begin())?;
@@ -68,6 +58,31 @@ fn decode_envelope_v1(
         trace_bytes,
         CountKind::TraceBytes,
         trace_declaration.line,
+    )?;
+
+    super::reference::validate_references_v1(super::reference::ReferenceInputV1 {
+        original_case: &original_case,
+        original_boundary,
+        minimized_case: &minimized_case,
+        minimized_boundary,
+        fault,
+        original_failure: &original_failure_parts,
+        minimized_failure: &minimized_failure_parts,
+        trace_events: &events,
+        trace_boundary,
+    })?;
+
+    let original_failure = finish_failure_v1(original_failure_parts)?;
+    require_scope(
+        &original_failure,
+        FailureScopeV1::Original,
+        original_failure_line,
+    )?;
+    let minimized_failure = finish_failure_v1(minimized_failure_parts)?;
+    require_scope(
+        &minimized_failure,
+        FailureScopeV1::Minimized,
+        minimized_failure_line,
     )?;
 
     let terminal_index = usize::try_from(trace_boundary.end().number).map_err(|_| {

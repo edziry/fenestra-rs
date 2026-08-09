@@ -12,7 +12,7 @@ use super::decode::{
     parse_fixture, parse_generator_config, parse_reduction, parse_replay_config, parse_seed,
     parse_trace_declaration, records_byte_count,
 };
-use super::fingerprint::parse_failure_v1;
+use super::fingerprint::parse_failure_parts_v1;
 use super::grammar::{CaseRecordRoleV1, RecordKindV1, classify_line_v1};
 use super::model::ArtifactReductionV1;
 
@@ -156,11 +156,8 @@ fn inspect_case_v1(
 fn inspect_failure_v1(
     line: &super::super::scan::ScannedLine<'_>,
 ) -> Result<(), ArtifactDecodeError> {
-    match parse_failure_v1(line) {
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == ArtifactDecodeErrorKind::InvalidFingerprint => Ok(()),
-        Err(error) => Err(error),
-    }
+    let _ = parse_failure_parts_v1(line)?;
+    Ok(())
 }
 
 fn validate_limits_v1(facts: &EnvelopeLimitFactsV1) -> Result<(), ArtifactDecodeError> {

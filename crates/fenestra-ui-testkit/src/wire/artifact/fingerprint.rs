@@ -64,12 +64,6 @@ impl ParsedFailurePartsV1 {
     }
 }
 
-pub(super) fn parse_failure_v1(
-    line: &ScannedLine<'_>,
-) -> Result<ParsedFailureV1, ArtifactDecodeError> {
-    finish_failure_v1(parse_failure_parts_v1(line)?)
-}
-
 pub(super) fn parse_failure_parts_v1(
     line: &ScannedLine<'_>,
 ) -> Result<ParsedFailurePartsV1, ArtifactDecodeError> {
