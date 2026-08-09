@@ -162,3 +162,25 @@ fn loss_without_shutdown_remains_faulted_after_late_completion() {
     assert_eq!(scheduler.stats().in_flight().items(), 0);
     assert_eq!(scheduler.state(), SchedulerState::Faulted);
 }
+
+#[test]
+fn residence_pressure_precedes_admitting_a_new_loss_control() {
+    let mut scheduler = scheduler();
+    let _submission = submit_width(&mut scheduler, 130, 1);
+
+    let error = scheduler
+        .process_input(
+            SchedulerInput::RendererLost(RendererEpoch::new(0)),
+            SchedulerTick::new(12),
+        )
+        .expect_err("new loss must not hide the first residence crossing");
+    assert_eq!(
+        error.kind(),
+        SchedulerErrorKind::ResidenceExceeded(
+            fenestra_ui_runtime::prototype::SchedulerLane::InFlight,
+        )
+    );
+    assert_eq!(scheduler.state(), SchedulerState::Faulted);
+    assert_eq!(scheduler.stats().controls().items(), 0);
+    assert_eq!(scheduler.stats().in_flight().items(), 1);
+}
