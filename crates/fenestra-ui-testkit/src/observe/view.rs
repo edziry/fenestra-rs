@@ -3,7 +3,7 @@ use fenestra_ui_ir::prototype::{
 };
 use fenestra_ui_runtime::prototype::{CommittedRuntimeSnapshot, FragmentId, NodeId};
 
-pub(super) trait SnapshotViewV1 {
+pub(crate) trait SnapshotViewV1 {
     fn root(&self) -> NodeId;
 
     fn node_count(&self) -> usize;

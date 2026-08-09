@@ -1,3 +1,7 @@
+#[cfg_attr(not(test), expect(dead_code))]
+mod bind;
+#[cfg_attr(not(test), expect(dead_code))]
+mod diagnose;
 mod limits;
 mod partial;
 mod view;
@@ -9,9 +13,16 @@ use fenestra_ui_ir::prototype::ValidatedConstruction;
 use fenestra_ui_runtime::prototype::CommittedRuntimeSnapshot;
 
 use crate::error::HarnessError;
+use crate::fingerprint::FailureFingerprintV1;
 use crate::fixture::HarnessLimitsV1;
 use crate::identity::IdentityIndexV1;
 use crate::semantic::NormalizedStateV1;
+
+#[cfg_attr(not(test), expect(dead_code))]
+pub(crate) enum ObservationOutcomeV1 {
+    Complete(ObservedSnapshotV1),
+    Mismatch(FailureFingerprintV1),
+}
 
 pub(crate) struct ObservedSnapshotV1 {
     normalized: NormalizedStateV1,
@@ -55,4 +66,19 @@ pub(crate) fn observe_snapshot_indexed_v1(
     limits: HarnessLimitsV1,
 ) -> Result<ObservedSnapshotV1, HarnessError> {
     partial::observe_snapshot_indexed_v1(construction, snapshot, limits)
+}
+
+#[cfg_attr(not(test), expect(dead_code))]
+pub(crate) fn observe_snapshot_against_view_v1<V: view::SnapshotViewV1 + ?Sized>(
+    construction: &ValidatedConstruction,
+    expected: &NormalizedStateV1,
+    view: &V,
+    limits: HarnessLimitsV1,
+) -> Result<ObservationOutcomeV1, HarnessError> {
+    let identities = bind::bind_expected_paths_v1(expected, view, limits)?;
+    if let Some(fingerprint) = diagnose::diagnose_node_fields_v1(expected, view, &identities)? {
+        return Ok(ObservationOutcomeV1::Mismatch(fingerprint));
+    }
+    partial::observe_snapshot_indexed_v1(construction, view, limits)
+        .map(ObservationOutcomeV1::Complete)
 }
