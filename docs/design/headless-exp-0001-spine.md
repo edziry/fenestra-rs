@@ -214,8 +214,8 @@ are inspected before allocating their corresponding vectors. The runtime live
 node and property-slot ceilings remain authoritative for logical storage.
 Retained projection memory follows the existing retained-generation bound.
 
-Failures use closed categories, no free-form message, and this applicability
-order:
+Transaction semantics and fixed-record admission precede final rebuild. That
+rebuild validates only the final surface, then uses this closed order:
 
 1. missing specification target or property;
 2. property type mismatch;
