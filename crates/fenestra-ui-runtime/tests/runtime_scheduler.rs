@@ -83,6 +83,23 @@ fn true_noop_schedules_no_visual_work() {
 }
 
 #[test]
+fn scheduler_time_is_monotonic_and_rejection_preserves_state() {
+    let mut scheduler = scheduler();
+    let transaction = scheduler.begin_transaction();
+    scheduler
+        .commit(transaction, SchedulerTick::new(10))
+        .expect("first tick should be accepted");
+
+    let error = scheduler
+        .next_action(SchedulerTick::new(9))
+        .expect_err("scheduler tick must not regress");
+
+    assert_eq!(error.kind(), SchedulerErrorKind::TickRegression);
+    assert_eq!(scheduler.committed().generation().get(), 0);
+    assert_eq!(scheduler.stats().visual().items(), 0);
+}
+
+#[test]
 fn commits_before_frame_ready_keep_one_request_for_the_latest_generation() {
     let mut scheduler = scheduler();
     let root = scheduler.committed().root();
