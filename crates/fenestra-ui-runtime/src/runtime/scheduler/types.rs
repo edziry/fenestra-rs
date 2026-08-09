@@ -130,6 +130,30 @@ pub enum SchedulerLane {
     InFlight,
 }
 
+/// Closed lifecycle states for the single-owner scheduler.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SchedulerState {
+    /// Ordinary commits and adapter interactions are accepted.
+    Running,
+    /// One idempotent shutdown control is waiting for delivery.
+    ShutdownQueued,
+    /// Shutdown was delivered while accepted submissions remain.
+    Draining,
+    /// Shutdown completed after every accepted submission retired.
+    Stopped,
+    /// A typed terminal pressure or renderer failure was observed.
+    Faulted,
+}
+
+/// Result of explicitly canceling replaceable visual work.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VisualCancelResult {
+    /// One request, pending publication, or unaccepted offer was canceled.
+    Canceled,
+    /// No replaceable visual work remained.
+    AlreadyEmpty,
+}
+
 /// Closed failure categories for the scheduler prototype.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SchedulerErrorKind {
@@ -147,6 +171,8 @@ pub enum SchedulerErrorKind {
     ControlPending,
     /// A checked scheduler identifier or accounting operation overflowed.
     ArithmeticExhausted,
+    /// One bounded lane crossed its inclusive residence deadline.
+    ResidenceExceeded(SchedulerLane),
     /// A completion observation names another renderer epoch.
     ForeignRendererEpoch,
     /// A completion observation regressed below the accepted watermark.

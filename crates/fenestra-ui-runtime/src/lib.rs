@@ -20,7 +20,8 @@ pub mod prototype {
         QueueCapacity, QueueStats, RendererEpoch, RuntimeCapacity, RuntimeGeneration,
         RuntimeInitializationError, RuntimeInitializationErrorKind, ScheduledCommit,
         SchedulerAction, SchedulerCapacity, SchedulerError, SchedulerErrorKind, SchedulerInput,
-        SchedulerInputResult, SchedulerLane, SchedulerStats, SchedulerTick, SubmissionId,
-        TransactionError, TransactionErrorKind, UiRuntime, UiScheduler, UiTransaction,
+        SchedulerInputResult, SchedulerLane, SchedulerState, SchedulerStats, SchedulerTick,
+        SubmissionId, TransactionError, TransactionErrorKind, UiRuntime, UiScheduler,
+        UiTransaction, VisualCancelResult,
     };
 }
