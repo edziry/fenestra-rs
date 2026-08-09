@@ -1,6 +1,8 @@
 mod canonical;
+mod count_priority;
 mod decode_contract;
 mod decode_priority;
+mod grammar_priority;
 mod scanner;
 mod state;
 mod support;
