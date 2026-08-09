@@ -156,6 +156,66 @@ fn selected_unequal_seeds_have_different_seeded_tails() {
 }
 
 #[test]
+fn selected_seeds_pin_the_first_seeded_transaction() {
+    let fixture = RuntimeOracleFixtureV1::build().expect("fixture should validate");
+    let config = GeneratorConfigV1::new(16, 4, 12);
+    let root = NodePathV1::root();
+
+    let seed_zero =
+        generate_case_v1(&fixture, SeedV1::new(0), config).expect("seed zero should generate");
+    assert_eq!(
+        flatten_transaction(&seed_zero.transactions()[8]),
+        vec![
+            expected_operation(
+                8,
+                10,
+                SemanticOperationV1::UpdateKeyed {
+                    fragment: FragmentPathV1::new(root.clone().member(1, 7), 1),
+                    key: 1,
+                    property: PropertyId::new(0),
+                    value: PropertyValue::ScalarI32(1),
+                },
+            ),
+            expected_operation(
+                8,
+                11,
+                SemanticOperationV1::InsertKeyed {
+                    fragment: FragmentPathV1::new(root.clone().member(1, 8), 1),
+                    key: 23,
+                    final_index: 1,
+                },
+            ),
+        ]
+    );
+
+    let seed_one =
+        generate_case_v1(&fixture, SeedV1::new(1), config).expect("seed one should generate");
+    assert_eq!(
+        flatten_transaction(&seed_one.transactions()[8]),
+        vec![
+            expected_operation(
+                8,
+                10,
+                SemanticOperationV1::InsertKeyed {
+                    fragment: FragmentPathV1::new(root.clone().member(1, 8), 1),
+                    key: 2,
+                    final_index: 1,
+                },
+            ),
+            expected_operation(
+                8,
+                11,
+                SemanticOperationV1::SetProperty {
+                    node: root.member(1, 9),
+                    property: PropertyId::new(1),
+                    value: PropertyValue::Bool(true),
+                },
+            ),
+        ]
+    );
+}
+
+#[test]
 fn generator_config_accepts_inclusive_minimum_and_maximum() {
     let fixture = RuntimeOracleFixtureV1::build().expect("fixture should validate");
     let minimum = generate_case_v1(&fixture, SeedV1::new(0), GeneratorConfigV1::new(8, 2, 8))
@@ -237,6 +297,22 @@ fn flatten_operations(
                     operation.operation().clone(),
                 )
             })
+        })
+        .collect()
+}
+
+fn flatten_transaction(
+    transaction: &fenestra_ui_testkit::prototype::TransactionV1,
+) -> Vec<(u32, u32, SemanticOperationV1)> {
+    transaction
+        .operations()
+        .iter()
+        .map(|operation| {
+            (
+                transaction.id().get(),
+                operation.id().get(),
+                operation.operation().clone(),
+            )
         })
         .collect()
 }
