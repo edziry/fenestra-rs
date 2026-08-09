@@ -53,9 +53,17 @@ pub fn decode_case_v1(
         ));
     }
     let lines = scan_lines(bytes)?;
-    let raw = classify_records(&lines)?;
+    decode_case_records_v1(&lines, bytes.len(), context)
+}
+
+pub(super) fn decode_case_records_v1(
+    lines: &[ScannedLine<'_>],
+    byte_count: usize,
+    context: CaseDecodeContextV1,
+) -> Result<GeneratedCaseV1, ArtifactDecodeError> {
+    let raw = classify_records(lines)?;
     let parsed = parse_records(&raw)?;
-    validate_decoded_limits(bytes.len(), &parsed)?;
+    validate_decoded_limits(byte_count, &parsed)?;
     validate_counts(&parsed)?;
     let transactions = build_case(parsed)?;
     Ok(GeneratedCaseV1::new(
@@ -101,9 +109,9 @@ enum ParsedRecord {
     },
 }
 
-fn classify_records<'a>(
-    lines: &'a [ScannedLine<'a>],
-) -> Result<Vec<RawRecord<'a>>, ArtifactDecodeError> {
+fn classify_records<'source>(
+    lines: &[ScannedLine<'source>],
+) -> Result<Vec<RawRecord<'source>>, ArtifactDecodeError> {
     let mut records = Vec::with_capacity(lines.len());
     for line in lines {
         let fields: Vec<_> = line.text.split('|').collect();

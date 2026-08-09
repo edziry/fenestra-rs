@@ -15,7 +15,14 @@ const TRANSIENT_TRACE_BYTES_V1: usize = 262_144;
 mod tests;
 mod validate;
 
-use validate::{derive_report_v1, encode_events_v1, termination_v1, validate_failure_v1};
+use validate::{derive_report_v1, termination_v1, validate_failure_v1};
+
+pub(crate) fn encode_events_v1(
+    events: &[TraceEventV1],
+    max_bytes: usize,
+) -> Result<Vec<u8>, HarnessError> {
+    validate::encode_events_v1(events, max_bytes)
+}
 
 /// Closed candidate rejection taxonomy retained by logical trace V1.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
