@@ -1,10 +1,12 @@
-use super::super::{EnvelopeBoundariesV1, scan_envelope_v1};
+use super::super::{EnvelopeBoundariesV1, decode_failure_artifact_v1, scan_envelope_v1};
 use crate::wire::error::{ArtifactDecodeError, ArtifactDecodeErrorKind};
 
 pub(super) const HEADER: &str = "fenestra-oracle-failure|1";
 pub(super) const VERSIONS: &str =
     "versions|fixture|1|generator|1|case|1|state|1|trace|1|fingerprint|1|reducer|1";
 pub(super) const FIXTURE: &str = "fixture|runtime-oracle|1|1|5001|1|1";
+pub(super) const CANONICAL_TRACE_EVENT: &str =
+    "event|0|2|3,4|0|1|commit|1|structure,layout,paint|mismatch";
 
 pub(super) fn canonical_structural_artifact() -> &'static [u8] {
     concat!(
@@ -85,6 +87,29 @@ pub(super) fn records(lines: &[&str]) -> Vec<u8> {
     let mut bytes = lines.join("\n").into_bytes();
     bytes.push(b'\n');
     bytes
+}
+
+pub(super) fn replace_once(input: &[u8], before: &str, after: &str) -> Vec<u8> {
+    let input = std::str::from_utf8(input).expect("test artifact should be ASCII");
+    assert_eq!(
+        input.match_indices(before).count(),
+        1,
+        "controlled mutation must have exactly one target"
+    );
+    input.replacen(before, after, 1).into_bytes()
+}
+
+pub(super) fn decode_error(input: &[u8]) -> ArtifactDecodeError {
+    match decode_failure_artifact_v1(input) {
+        Ok(_) => panic!("invalid artifact should not decode"),
+        Err(error) => error,
+    }
+}
+
+pub(super) fn assert_decode_error(input: &[u8], kind: ArtifactDecodeErrorKind, line: Option<u32>) {
+    let error = decode_error(input);
+    assert_eq!(error.kind(), kind);
+    assert_eq!(error.line(), line);
 }
 
 pub(super) fn assert_error(input: &[u8], kind: ArtifactDecodeErrorKind, line: Option<u32>) {
