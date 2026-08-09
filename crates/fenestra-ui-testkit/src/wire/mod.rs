@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod artifact;
 mod case;
 mod error;
 mod path;
