@@ -109,3 +109,59 @@ impl fmt::Display for HarnessError {
 }
 
 impl Error for HarnessError {}
+
+/// Closed failures produced while constructing a deterministic V1 case.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GeneratorErrorKind {
+    /// A configuration is too small to contain the directed prefix.
+    InvalidConfig,
+    /// A configuration or generated case crossed a harness ceiling.
+    LimitExceeded(HarnessLimitKind),
+    /// No valid semantic action was available for a generated choice.
+    NoApplicableAction,
+    /// Checked generator arithmetic could not represent a required value.
+    ArithmeticExhausted,
+}
+
+/// Privacy-safe error returned by deterministic V1 case generation.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct GeneratorError {
+    kind: GeneratorErrorKind,
+}
+
+impl GeneratorError {
+    pub(crate) const fn new(kind: GeneratorErrorKind) -> Self {
+        Self { kind }
+    }
+
+    pub(crate) const fn limit(kind: HarnessLimitKind) -> Self {
+        Self::new(GeneratorErrorKind::LimitExceeded(kind))
+    }
+
+    /// Returns the closed generator failure class.
+    #[must_use]
+    pub const fn kind(self) -> GeneratorErrorKind {
+        self.kind
+    }
+}
+
+impl fmt::Debug for GeneratorError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("GeneratorError")
+            .field("kind", &self.kind)
+            .finish()
+    }
+}
+
+impl fmt::Display for GeneratorError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "runtime oracle generation failed: {:?}",
+            self.kind
+        )
+    }
+}
+
+impl Error for GeneratorError {}

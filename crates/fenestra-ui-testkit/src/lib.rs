@@ -4,8 +4,11 @@
 //!
 //! Product crates must not depend on this package.
 
+mod case;
+mod desired;
 mod error;
 mod fixture;
+mod generate;
 mod model;
 mod observe;
 mod semantic;
@@ -13,9 +16,17 @@ mod semantic;
 /// Unstable cross-crate surface used only by unpublished feasibility probes.
 #[doc(hidden)]
 pub mod prototype {
-    pub use crate::error::{HarnessError, HarnessErrorKind, HarnessLimitKind};
+    pub use crate::case::{
+        GeneratedCaseV1, GeneratorConfigV1, OperationIdV1, OperationV1, SeedV1,
+        SemanticOperationV1, TransactionIdV1, TransactionV1,
+    };
+    pub use crate::desired::DesiredStateV1;
+    pub use crate::error::{
+        GeneratorError, GeneratorErrorKind, HarnessError, HarnessErrorKind, HarnessLimitKind,
+    };
     pub use crate::fixture::{HarnessLimitsV1, ReplayConfigV1, RuntimeOracleFixtureV1};
-    pub use crate::model::{DesiredStateV1, clean_rebuild_v1};
+    pub use crate::generate::generate_case_v1;
+    pub use crate::model::clean_rebuild_v1;
     pub use crate::observe::observe_snapshot_v1;
     pub use crate::semantic::{
         FragmentPathV1, NodePathV1, NormalizedChildGroupV1, NormalizedFragmentV1,

@@ -1,52 +1,16 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use fenestra_ui_ir::prototype::{
-    ChildFactory, PropertyId, PropertyValue, StructuralRegionId, TemplateNodeId,
-    ValidatedConstruction,
+    ChildFactory, StructuralRegionId, TemplateNodeId, ValidatedConstruction,
 };
 
+use crate::desired::DesiredStateV1;
 use crate::error::{HarnessError, HarnessErrorKind, HarnessLimitKind};
 use crate::fixture::HarnessLimitsV1;
 use crate::semantic::{
     FragmentPathV1, NodePathV1, NormalizedChildGroupV1, NormalizedFragmentV1, NormalizedMemberV1,
     NormalizedNodeV1, NormalizedPropertyV1, NormalizedStateV1,
 };
-
-/// Semantic logical state used as the independent input to clean reconstruction.
-#[derive(Clone, Debug)]
-pub struct DesiredStateV1 {
-    construction: ValidatedConstruction,
-    property_overrides: BTreeMap<(NodePathV1, PropertyId), PropertyValue>,
-    region_keys: BTreeMap<FragmentPathV1, Vec<u64>>,
-}
-
-impl DesiredStateV1 {
-    /// Creates the initial desired state for one exact validated construction.
-    pub fn from_construction(
-        construction: &ValidatedConstruction,
-        limits: HarnessLimitsV1,
-    ) -> Result<Self, HarnessError> {
-        let desired = Self {
-            construction: construction.clone(),
-            property_overrides: BTreeMap::new(),
-            region_keys: BTreeMap::new(),
-        };
-        clean_rebuild_v1(construction, &desired, limits)?;
-        Ok(desired)
-    }
-
-    fn shares_domain_with(&self, construction: &ValidatedConstruction) -> bool {
-        self.construction.shares_domain_with(construction)
-    }
-
-    fn property_override(&self, node: &NodePathV1, property: PropertyId) -> Option<&PropertyValue> {
-        self.property_overrides.get(&(node.clone(), property))
-    }
-
-    fn region_keys<'a>(&'a self, path: &FragmentPathV1, initial: &'a [u64]) -> &'a [u64] {
-        self.region_keys.get(path).map_or(initial, Vec::as_slice)
-    }
-}
 
 enum RebuildWork {
     Node {
@@ -66,7 +30,7 @@ pub fn clean_rebuild_v1(
     desired: &DesiredStateV1,
     limits: HarnessLimitsV1,
 ) -> Result<NormalizedStateV1, HarnessError> {
-    if !desired.shares_domain_with(construction) {
+    if !desired.construction.shares_domain_with(construction) {
         return Err(HarnessError::new(HarnessErrorKind::InvalidSemanticPath));
     }
 
@@ -112,7 +76,9 @@ pub fn clean_rebuild_v1(
                         limits.normalized_properties(),
                         HarnessLimitKind::NormalizedProperties,
                     )?;
-                    let value = if let Some(value) = desired.property_override(&path, property.id())
+                    let value = if let Some(value) = desired
+                        .property_overrides
+                        .get(&(path.clone(), property.id()))
                     {
                         used_property_overrides = used_property_overrides
                             .checked_add(1)
@@ -177,7 +143,10 @@ pub fn clean_rebuild_v1(
                     .region(descriptor)
                     .ok_or_else(|| HarnessError::new(HarnessErrorKind::StateMismatch))?;
                 let initial_keys: Vec<_> = region.initial_keys().map(|key| key.value()).collect();
-                let keys = desired.region_keys(&path, &initial_keys);
+                let keys = desired
+                    .region_keys
+                    .get(&path)
+                    .map_or(initial_keys.as_slice(), Vec::as_slice);
                 if desired.region_keys.contains_key(&path) {
                     used_region_overrides = used_region_overrides
                         .checked_add(1)
