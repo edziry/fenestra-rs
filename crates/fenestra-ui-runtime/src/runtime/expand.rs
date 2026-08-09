@@ -1,4 +1,6 @@
-use fenestra_ui_ir::prototype::{ChildFactory, TemplateFactory};
+use fenestra_ui_ir::prototype::{
+    ChildFactory, PropertyId, PropertyValue, TemplateFactory, ValidatedConstruction,
+};
 
 use crate::logical_tree::NodeId;
 
@@ -6,8 +8,42 @@ use super::capacity::RuntimeCapacity;
 use super::change::{StateEditError, StructuralTracker};
 use super::error::CapacityKind;
 use super::fragment::{Fragment, FragmentId, KeyedMember};
+use super::headless::HeadlessRuntimeConfig;
 use super::mutation::ManifestItem;
 use super::state::{ChildGroup, PropertySlot, RuntimeNode, RuntimeState};
+
+#[derive(Clone, Copy)]
+pub(crate) struct ExpansionContext<'a> {
+    construction: &'a ValidatedConstruction,
+    headless: Option<&'a HeadlessRuntimeConfig>,
+}
+
+impl<'a> ExpansionContext<'a> {
+    pub(crate) const fn new(
+        construction: &'a ValidatedConstruction,
+        headless: Option<&'a HeadlessRuntimeConfig>,
+    ) -> Self {
+        Self {
+            construction,
+            headless,
+        }
+    }
+
+    pub(crate) const fn construction(self) -> &'a ValidatedConstruction {
+        self.construction
+    }
+
+    fn materialized_value(
+        self,
+        template: TemplateFactory<'_>,
+        property: PropertyId,
+    ) -> Option<PropertyValue> {
+        match self.headless {
+            Some(config) => config.materialized_value(template, property),
+            None => template.effective_value(property).cloned(),
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct FactoryFootprint {
@@ -167,17 +203,18 @@ impl RuntimeState {
     pub(crate) fn build_expanded_node(
         &mut self,
         template: TemplateFactory<'_>,
+        expansion: ExpansionContext<'_>,
     ) -> Result<RuntimeNode, StateEditError> {
         let component = template.component();
         let properties = component
             .properties()
             .map(|property| {
+                let value = expansion
+                    .materialized_value(template, property.id())
+                    .ok_or(StateEditError::Invariant)?;
                 Ok(PropertySlot {
                     id: property.id(),
-                    value: template
-                        .effective_value(property.id())
-                        .ok_or(StateEditError::Invariant)?
-                        .clone(),
+                    value,
                     invalidation: property.invalidation(),
                 })
             })
@@ -198,6 +235,7 @@ impl RuntimeState {
         &mut self,
         root: NodeId,
         root_factory: TemplateFactory<'a>,
+        expansion: ExpansionContext<'_>,
         manifest: &mut Option<&mut Vec<ManifestItem>>,
     ) -> Result<(), StateEditError> {
         let mut pending = vec![PopulateTask::Node {
@@ -222,7 +260,7 @@ impl RuntimeState {
                     });
                     match child {
                         ChildFactory::Static { template, .. } => {
-                            let value = self.build_expanded_node(template)?;
+                            let value = self.build_expanded_node(template, expansion)?;
                             let child_node = self
                                 .tree
                                 .append_child(node, value)
@@ -280,7 +318,7 @@ impl RuntimeState {
                         .get(fragment)
                         .map(|stored| stored.owner)
                         .ok_or(StateEditError::Invariant)?;
-                    let value = self.build_expanded_node(repeat_body)?;
+                    let value = self.build_expanded_node(repeat_body, expansion)?;
                     let member = self
                         .tree
                         .append_child(owner, value)

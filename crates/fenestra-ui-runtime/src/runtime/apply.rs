@@ -6,6 +6,7 @@ use crate::logical_tree::NodeId;
 
 use super::change::{StateEditError, StructuralTracker};
 use super::error::{TransactionError, TransactionErrorKind};
+use super::expand::ExpansionContext;
 use super::fragment::FragmentId;
 use super::mutation::{KeyInsert, KeyMove, KeyRemove, MutationRecord, PropertyChange};
 use super::state::RuntimeState;
@@ -149,10 +150,12 @@ impl DraftApplication<'_> {
             ));
         }
         let invalidation = self.region_invalidation(stored.descriptor)?;
+        let expansion =
+            ExpansionContext::new(&self.runtime.construction, self.runtime.headless.as_ref());
         let (root, created) = self
             .state
             .insert_member(
-                &self.runtime.construction,
+                expansion,
                 self.runtime.capacity,
                 &mut self.structural,
                 fragment,

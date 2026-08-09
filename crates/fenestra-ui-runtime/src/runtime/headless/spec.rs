@@ -1,0 +1,176 @@
+use fenestra_ui_ir::prototype::{PropertyId, TemplateNodeId};
+
+/// Inclusive bounds for one provisional headless projection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeadlessProjectionCapacity {
+    computed_styles: usize,
+    geometry: usize,
+    semantics: usize,
+    hit_regions: usize,
+    scene_rectangles: usize,
+}
+
+impl HeadlessProjectionCapacity {
+    /// Creates the complete set of projection bounds.
+    #[must_use]
+    pub const fn new(
+        computed_styles: usize,
+        geometry: usize,
+        semantics: usize,
+        hit_regions: usize,
+        scene_rectangles: usize,
+    ) -> Self {
+        Self {
+            computed_styles,
+            geometry,
+            semantics,
+            hit_regions,
+            scene_rectangles,
+        }
+    }
+
+    /// Returns the computed-style record ceiling.
+    #[must_use]
+    pub const fn computed_styles(self) -> usize {
+        self.computed_styles
+    }
+
+    /// Returns the geometry record ceiling.
+    #[must_use]
+    pub const fn geometry(self) -> usize {
+        self.geometry
+    }
+
+    /// Returns the semantic record ceiling.
+    #[must_use]
+    pub const fn semantics(self) -> usize {
+        self.semantics
+    }
+
+    /// Returns the hit-region ceiling.
+    #[must_use]
+    pub const fn hit_regions(self) -> usize {
+        self.hit_regions
+    }
+
+    /// Returns the scene-rectangle ceiling.
+    #[must_use]
+    pub const fn scene_rectangles(self) -> usize {
+        self.scene_rectangles
+    }
+}
+
+/// Runtime-owned symbols and bounds for the provisional headless projection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeadlessProjectionSpec {
+    width: PropertyId,
+    height: PropertyId,
+    color: PropertyId,
+    visible: PropertyId,
+    input: PropertyId,
+    semantic_template: TemplateNodeId,
+    semantic_label: u32,
+    capacity: HeadlessProjectionCapacity,
+}
+
+impl HeadlessProjectionSpec {
+    /// Creates a complete provisional projection specification.
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub const fn new(
+        width: PropertyId,
+        height: PropertyId,
+        color: PropertyId,
+        visible: PropertyId,
+        input: PropertyId,
+        semantic_template: TemplateNodeId,
+        semantic_label: u32,
+        capacity: HeadlessProjectionCapacity,
+    ) -> Self {
+        Self {
+            width,
+            height,
+            color,
+            visible,
+            input,
+            semantic_template,
+            semantic_label,
+            capacity,
+        }
+    }
+
+    /// Returns the component-local width property symbol.
+    #[must_use]
+    pub const fn width(self) -> PropertyId {
+        self.width
+    }
+
+    /// Returns the component-local height property symbol.
+    #[must_use]
+    pub const fn height(self) -> PropertyId {
+        self.height
+    }
+
+    /// Returns the component-local color property symbol.
+    #[must_use]
+    pub const fn color(self) -> PropertyId {
+        self.color
+    }
+
+    /// Returns the component-local visibility property symbol.
+    #[must_use]
+    pub const fn visible(self) -> PropertyId {
+        self.visible
+    }
+
+    /// Returns the component-local input-policy property symbol.
+    #[must_use]
+    pub const fn input(self) -> PropertyId {
+        self.input
+    }
+
+    /// Returns the construction-local semantic template symbol.
+    #[must_use]
+    pub const fn semantic_template(self) -> TemplateNodeId {
+        self.semantic_template
+    }
+
+    /// Returns the closed semantic label symbol.
+    #[must_use]
+    pub const fn semantic_label(self) -> u32 {
+        self.semantic_label
+    }
+
+    /// Returns the explicit projection bounds.
+    #[must_use]
+    pub const fn capacity(self) -> HeadlessProjectionCapacity {
+        self.capacity
+    }
+}
+
+/// Logical extents of one provisional headless surface.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeadlessSurface {
+    width: i32,
+    height: i32,
+}
+
+impl HeadlessSurface {
+    /// Creates a logical surface extent.
+    #[must_use]
+    pub const fn new(width: i32, height: i32) -> Self {
+        Self { width, height }
+    }
+
+    /// Returns the logical surface width.
+    #[must_use]
+    pub const fn width(self) -> i32 {
+        self.width
+    }
+
+    /// Returns the logical surface height.
+    #[must_use]
+    pub const fn height(self) -> i32 {
+        self.height
+    }
+}

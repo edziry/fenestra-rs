@@ -2,7 +2,7 @@ use std::fmt;
 use std::sync::{Arc, Weak};
 
 use fenestra_ui_ir::prototype::{
-    InvalidationSet, PropertyId, PropertyValue, ValidatedConstruction,
+    InvalidationSet, PropertyId, PropertyValue, ValidatedConstruction, ValidatedStyleProgram,
 };
 
 use crate::logical_tree::NodeId;
@@ -15,6 +15,7 @@ use super::error::{
     CapacityKind, RuntimeInitializationError, TransactionError, TransactionErrorKind,
 };
 use super::fragment::FragmentId;
+use super::headless::{HeadlessProjectionSpec, HeadlessRuntimeConfig, HeadlessSurface};
 use super::mutation::{MutationIter, MutationRecord};
 use super::state::{RuntimeGeneration, RuntimeState};
 use super::view::CommittedRuntimeSnapshot;
@@ -144,6 +145,7 @@ impl UiTransaction {
 pub struct UiRuntime {
     pub(super) construction: ValidatedConstruction,
     pub(super) capacity: RuntimeCapacity,
+    pub(super) headless: Option<HeadlessRuntimeConfig>,
     state: Arc<RuntimeState>,
     retired: Vec<Weak<RuntimeState>>,
 }
@@ -158,6 +160,26 @@ impl UiRuntime {
         Ok(Self {
             construction,
             capacity,
+            headless: None,
+            state: Arc::new(state),
+            retired: Vec::new(),
+        })
+    }
+
+    /// Materializes generation zero with a provisional headless projection.
+    pub fn new_headless(
+        style: ValidatedStyleProgram,
+        spec: HeadlessProjectionSpec,
+        surface: HeadlessSurface,
+        capacity: RuntimeCapacity,
+    ) -> Result<Self, RuntimeInitializationError> {
+        let construction = style.construction().clone();
+        let headless = HeadlessRuntimeConfig::new(style, spec);
+        let state = RuntimeState::initialize_headless(&construction, capacity, &headless, surface)?;
+        Ok(Self {
+            construction,
+            capacity,
+            headless: Some(headless),
             state: Arc::new(state),
             retired: Vec::new(),
         })
@@ -222,6 +244,12 @@ impl UiRuntime {
                 invalidation,
                 _retired_generation: None,
             });
+        }
+
+        if let Some(headless) = &self.headless {
+            draft.rebuild_headless_projection(headless).map_err(|()| {
+                TransactionError::new(TransactionErrorKind::InvariantViolation, None)
+            })?;
         }
 
         self.retired.retain(|state| state.strong_count() != 0);

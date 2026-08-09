@@ -15,10 +15,12 @@ pub mod prototype {
     pub use crate::logical_tree::{LogicalTree, NodeId, TreeError, TreeInvariantError};
     pub use crate::runtime::{
         CallbackFinish, CallbackScope, CapacityKind, CommitReceipt, CommittedRuntimeSnapshot,
-        CompletionWatermark, ControlAdmission, ControlSequence, FragmentId, FrameId, FrameWork,
-        KeyInsertView, KeyMoveView, KeyRemoveView, KeyedMemberIter, ManifestEntry, ManifestIter,
-        MutationIter, MutationRecordView, NestedCallbackScope, PropertyChangeView, QueueCapacity,
-        QueueStats, RendererEpoch, RuntimeCapacity, RuntimeGeneration, RuntimeInitializationError,
+        CompletionWatermark, ComputedStyleView, ControlAdmission, ControlSequence, FragmentId,
+        FrameId, FrameWork, HeadlessProjectionCapacity, HeadlessProjectionSpec,
+        HeadlessProjectionView, HeadlessSurface, KeyInsertView, KeyMoveView, KeyRemoveView,
+        KeyedMemberIter, ManifestEntry, ManifestIter, MutationIter, MutationRecordView,
+        NestedCallbackScope, PropertyChangeView, QueueCapacity, QueueStats, RendererEpoch,
+        RuntimeCapacity, RuntimeGeneration, RuntimeInitializationError,
         RuntimeInitializationErrorKind, ScheduledCommit, SchedulerAction, SchedulerCapacity,
         SchedulerError, SchedulerErrorKind, SchedulerInput, SchedulerInputResult, SchedulerLane,
         SchedulerState, SchedulerStats, SchedulerTick, SubmissionId, TransactionError,

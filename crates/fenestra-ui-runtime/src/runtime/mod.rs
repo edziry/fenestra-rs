@@ -6,6 +6,7 @@ mod edit;
 mod error;
 mod expand;
 mod fragment;
+mod headless;
 mod instantiate;
 mod mutation;
 mod scheduler;
@@ -19,6 +20,10 @@ pub use error::{
     TransactionErrorKind,
 };
 pub use fragment::FragmentId;
+pub use headless::{
+    ComputedStyleView, HeadlessProjectionCapacity, HeadlessProjectionSpec, HeadlessProjectionView,
+    HeadlessSurface,
+};
 pub use mutation::{
     KeyInsertView, KeyMoveView, KeyRemoveView, ManifestEntry, ManifestIter, MutationIter,
     MutationRecordView, PropertyChangeView,
