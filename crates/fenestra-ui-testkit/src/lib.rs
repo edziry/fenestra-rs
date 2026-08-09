@@ -17,6 +17,7 @@ mod observe;
 mod reducer;
 mod replay;
 mod resolve;
+mod scheduler;
 mod semantic;
 mod trace;
 mod wire;
@@ -48,6 +49,9 @@ pub mod prototype {
     };
     pub use crate::replay::{
         ReplayReportV1, replay_case_v1, replay_case_with_fault_v1, replay_case_with_trace_v1,
+    };
+    pub use crate::scheduler::{
+        FakeClockDomainV1, FakeClockErrorKindV1, FakeClockErrorV1, FakeClockV1,
     };
     pub use crate::semantic::{
         FragmentPathV1, NodePathV1, NormalizedChildGroupV1, NormalizedFragmentV1,
