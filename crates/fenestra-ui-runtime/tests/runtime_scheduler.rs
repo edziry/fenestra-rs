@@ -2,21 +2,57 @@ mod support;
 
 use fenestra_ui_ir::prototype::PropertyValue;
 use fenestra_ui_runtime::prototype::{
-    QueueCapacity, SchedulerAction, SchedulerCapacity, SchedulerTick, UiRuntime, UiScheduler,
+    QueueCapacity, SchedulerAction, SchedulerCapacity, SchedulerErrorKind, SchedulerLane,
+    SchedulerTick, UiRuntime, UiScheduler,
 };
 
 use support::{WIDTH, capacity, construction};
 
 fn scheduler() -> UiScheduler {
     let runtime = UiRuntime::new(construction(), capacity()).expect("runtime should initialize");
-    let scheduler_capacity = SchedulerCapacity::new(
-        QueueCapacity::new(1, 80, 8),
-        QueueCapacity::new(4, 128, 8),
-        QueueCapacity::new(1, 40, 8),
-        QueueCapacity::new(2, 80, 8),
-    );
+    let scheduler_capacity =
+        scheduler_capacity(QueueCapacity::new(1, 40, 8), QueueCapacity::new(2, 80, 8));
 
     UiScheduler::new(runtime, scheduler_capacity).expect("scheduler capacity should be valid")
+}
+
+fn scheduler_capacity(visual: QueueCapacity, in_flight: QueueCapacity) -> SchedulerCapacity {
+    SchedulerCapacity::new(
+        QueueCapacity::new(1, 80, 8),
+        QueueCapacity::new(4, 128, 8),
+        visual,
+        in_flight,
+    )
+}
+
+#[test]
+fn construction_reserves_visual_and_retained_generation_capacity() {
+    for visual in [QueueCapacity::new(0, 40, 8), QueueCapacity::new(1, 39, 8)] {
+        let runtime =
+            UiRuntime::new(construction(), capacity()).expect("runtime should initialize");
+        let error = UiScheduler::new(
+            runtime,
+            scheduler_capacity(visual, QueueCapacity::new(2, 80, 8)),
+        )
+        .err()
+        .expect("visual lane should be rejected before publication");
+
+        assert_eq!(
+            error.kind(),
+            SchedulerErrorKind::CapacityTooSmall(SchedulerLane::Visual)
+        );
+    }
+
+    let runtime = UiRuntime::new(construction(), capacity().with_retained_generations(2))
+        .expect("runtime should initialize");
+    let error = UiScheduler::new(
+        runtime,
+        scheduler_capacity(QueueCapacity::new(1, 40, 8), QueueCapacity::new(2, 80, 8)),
+    )
+    .err()
+    .expect("two in-flight generations require one publication edge");
+
+    assert_eq!(error.kind(), SchedulerErrorKind::RetainedGenerationCapacity);
 }
 
 #[test]
