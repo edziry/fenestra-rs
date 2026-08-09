@@ -212,6 +212,23 @@ fn duplicate_and_derived_projection_paths_must_resolve() {
 }
 
 #[test]
+fn every_multi_record_derived_family_rejects_duplicate_paths() {
+    let canonical = support::canonical_bytes();
+    for (prefix, duplicate_path) in [
+        ("geometry|root/s:0|", "root"),
+        ("hit|root/s:0/m:1:30|", "root/s:0/m:1:10"),
+        ("scene|root/s:0|", "root"),
+    ] {
+        let duplicate = support::set_field(&canonical, prefix, 1, duplicate_path);
+        support::assert_decode_error(
+            &duplicate,
+            Kind::InvalidReference,
+            Some(support::line_number(&canonical, prefix)),
+        );
+    }
+}
+
+#[test]
 fn renderer_loss_is_the_only_mapped_event_with_a_headless_only_frame() {
     let canonical = support::canonical_bytes();
     let _ = support::decode(&canonical);
