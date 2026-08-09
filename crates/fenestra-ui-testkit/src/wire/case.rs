@@ -5,7 +5,7 @@ use crate::case::{
 
 use super::error::{ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactLimitKind, CountKind};
 use super::primitive::{parse_u32, property_value_shape};
-use super::scan::{ScannedLine, scan_lines};
+use super::scan::{ARTIFACT_BYTES_LIMIT, ScannedLine, scan_lines};
 
 mod encode;
 mod operation;
@@ -16,7 +16,6 @@ pub use encode::encode_case_v1;
 use operation::parse_operation;
 
 pub(super) const CASE_BYTES_LIMIT: usize = 131_072;
-const ARTIFACT_BYTES_LIMIT: usize = 524_288;
 pub(super) const TRANSACTIONS_LIMIT: usize = 64;
 pub(super) const OPERATIONS_PER_TRANSACTION_LIMIT: usize = 4;
 pub(super) const OPERATIONS_LIMIT: usize = 256;

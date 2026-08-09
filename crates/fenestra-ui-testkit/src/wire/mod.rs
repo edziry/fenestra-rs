@@ -1,4 +1,4 @@
-#[cfg(test)]
+#[cfg_attr(not(test), expect(dead_code))]
 mod artifact;
 mod case;
 mod error;

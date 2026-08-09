@@ -89,6 +89,41 @@ fn a_case_record_outside_its_section_is_an_ordering_violation() {
 }
 
 #[test]
+fn a_section_end_before_its_begin_reports_the_missing_section() {
+    assert_error(
+        &records(&[
+            HEADER,
+            VERSIONS,
+            FIXTURE,
+            "replay|4|64|256|128|1024|1",
+            "generator|8|2|8",
+            "seed|0",
+            "original-end",
+        ]),
+        ArtifactDecodeErrorKind::MissingSection(SectionKind::Original),
+        Some(7),
+    );
+}
+
+#[test]
+fn a_repeated_section_begin_reports_the_duplicate_section() {
+    assert_error(
+        &records(&[
+            HEADER,
+            VERSIONS,
+            FIXTURE,
+            "replay|4|64|256|128|1024|1",
+            "generator|8|2|8",
+            "seed|0",
+            "original-begin|1|0|7",
+            "original-begin|1|0|7",
+        ]),
+        ArtifactDecodeErrorKind::DuplicateSection(SectionKind::Original),
+        Some(8),
+    );
+}
+
+#[test]
 fn unknown_tags_bad_arity_and_bad_enum_words_are_malformed() {
     let cases = [
         records(&[HEADER, VERSIONS, "unknown|value"]),

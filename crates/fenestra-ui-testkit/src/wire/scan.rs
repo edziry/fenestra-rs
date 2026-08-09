@@ -1,5 +1,6 @@
 use super::error::{ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactLimitKind};
 
+pub(crate) const ARTIFACT_BYTES_LIMIT: usize = 524_288;
 pub(crate) const LINE_BYTES_LIMIT: usize = 1_024;
 pub(crate) const LINES_LIMIT: usize = 4_096;
 
