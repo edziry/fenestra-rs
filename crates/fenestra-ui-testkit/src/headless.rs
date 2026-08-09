@@ -1,5 +1,6 @@
 mod fixture;
 mod oracle;
+mod platform;
 
 pub use fixture::HeadlessFixtureV1;
 pub use oracle::{
@@ -9,4 +10,9 @@ pub use oracle::{
     NormalizedHeadlessProjectionV1, NormalizedHeadlessSceneRectangleV1,
     NormalizedHeadlessSemanticV1, ObservedHeadlessProjectionV1, compare_headless_projection_v1,
     inject_headless_projection_fault_v1, observe_headless_projection_v1,
+};
+pub use platform::{
+    HeadlessCallbackReportV1, HeadlessPlatformErrorKindV1, HeadlessPlatformErrorV1,
+    HeadlessPointerCaptureV1, HeadlessPointerMutationV1, HeadlessPointerScriptV1,
+    HeadlessPointerTargetV1,
 };

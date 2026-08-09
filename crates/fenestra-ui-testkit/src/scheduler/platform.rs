@@ -73,6 +73,20 @@ pub struct FakeCallbackReportV1 {
 }
 
 impl FakeCallbackReportV1 {
+    pub(crate) const fn from_parts(
+        captured_generation: RuntimeGeneration,
+        deepest_depth: usize,
+        shares_entry_snapshot: bool,
+        finish: CallbackFinish,
+    ) -> Self {
+        Self {
+            captured_generation,
+            deepest_depth,
+            shares_entry_snapshot,
+            finish,
+        }
+    }
+
     /// Returns the generation captured before callback code ran.
     #[must_use]
     pub const fn captured_generation(self) -> RuntimeGeneration {
@@ -120,17 +134,27 @@ pub enum FakePlatformErrorKindV1 {
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub struct FakePlatformErrorV1 {
     kind: FakePlatformErrorKindV1,
+    operation_index: Option<usize>,
 }
 
 impl FakePlatformErrorV1 {
-    const fn new(kind: FakePlatformErrorKindV1) -> Self {
-        Self { kind }
+    const fn new(kind: FakePlatformErrorKindV1, operation_index: Option<usize>) -> Self {
+        Self {
+            kind,
+            operation_index,
+        }
     }
 
     /// Returns the closed fake platform failure category.
     #[must_use]
     pub const fn kind(self) -> FakePlatformErrorKindV1 {
         self.kind
+    }
+
+    /// Returns the staged operation associated with the underlying rejection.
+    #[must_use]
+    pub const fn operation_index(self) -> Option<usize> {
+        self.operation_index
     }
 }
 
@@ -139,6 +163,7 @@ impl fmt::Debug for FakePlatformErrorV1 {
         formatter
             .debug_struct("FakePlatformErrorV1")
             .field("kind", &self.kind)
+            .field("operation_index", &self.operation_index)
             .finish()
     }
 }
@@ -217,12 +242,12 @@ impl FakePlatformV1 {
         }
 
         let finish = scope.finish().map_err(scheduler_error)?;
-        Ok(FakeCallbackReportV1 {
+        Ok(FakeCallbackReportV1::from_parts(
             captured_generation,
             deepest_depth,
             shares_entry_snapshot,
             finish,
-        })
+        ))
     }
 
     /// Delivers or retains one frame-ready observation without overwriting one.
@@ -303,17 +328,22 @@ fn stage_mutation(
 }
 
 fn scheduler_error(error: SchedulerError) -> FakePlatformErrorV1 {
-    FakePlatformErrorV1::new(FakePlatformErrorKindV1::Scheduler(error.kind()))
+    FakePlatformErrorV1::new(
+        FakePlatformErrorKindV1::Scheduler(error.kind()),
+        error.operation_index(),
+    )
 }
 
 fn transaction_error(error: TransactionError) -> FakePlatformErrorV1 {
-    FakePlatformErrorV1::new(FakePlatformErrorKindV1::Scheduler(
-        SchedulerErrorKind::Transaction(error.kind()),
-    ))
+    FakePlatformErrorV1::new(
+        FakePlatformErrorKindV1::Scheduler(SchedulerErrorKind::Transaction(error.kind())),
+        error.operation_index(),
+    )
 }
 
 fn input_order_error() -> FakePlatformErrorV1 {
-    FakePlatformErrorV1::new(FakePlatformErrorKindV1::Scheduler(
-        SchedulerErrorKind::InputOutOfOrder,
-    ))
+    FakePlatformErrorV1::new(
+        FakePlatformErrorKindV1::Scheduler(SchedulerErrorKind::InputOutOfOrder),
+        None,
+    )
 }

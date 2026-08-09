@@ -42,8 +42,10 @@ pub mod prototype {
     pub use crate::fixture::{HarnessLimitsV1, ReplayConfigV1, RuntimeOracleFixtureV1};
     pub use crate::generate::generate_case_v1;
     pub use crate::headless::{
-        HeadlessFixtureV1, HeadlessMismatchFieldV1, HeadlessMismatchKindV1,
-        HeadlessMismatchLocationV1, HeadlessMismatchV1, HeadlessOracleV1,
+        HeadlessCallbackReportV1, HeadlessFixtureV1, HeadlessMismatchFieldV1,
+        HeadlessMismatchKindV1, HeadlessMismatchLocationV1, HeadlessMismatchV1, HeadlessOracleV1,
+        HeadlessPlatformErrorKindV1, HeadlessPlatformErrorV1, HeadlessPointerCaptureV1,
+        HeadlessPointerMutationV1, HeadlessPointerScriptV1, HeadlessPointerTargetV1,
         HeadlessProjectionFaultV1, NormalizedHeadlessComputedStyleV1, NormalizedHeadlessGeometryV1,
         NormalizedHeadlessHitRegionV1, NormalizedHeadlessProjectionV1,
         NormalizedHeadlessSceneRectangleV1, NormalizedHeadlessSemanticV1,
