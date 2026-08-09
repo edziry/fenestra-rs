@@ -8,6 +8,9 @@ use crate::replay::ReplayReportV1;
 
 const TRANSIENT_TRACE_BYTES_V1: usize = 262_144;
 
+#[cfg(test)]
+mod tests;
+
 /// Closed candidate rejection taxonomy retained by logical trace V1.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CandidateRejectionV1 {
