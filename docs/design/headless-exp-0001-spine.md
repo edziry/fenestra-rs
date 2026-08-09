@@ -1,6 +1,6 @@
 # Headless EXP-0001 spine plan
 
-Status: active
+Status: complete locally
 Work unit: WU-0008
 Branch: `feat/probe-headless-spine`
 Research baseline: `fenestra-research` commit `176c42139776ed9f1ef879cd135bddadaf12a9da`
