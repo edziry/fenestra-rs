@@ -47,7 +47,7 @@ impl<'scan, 'source> StateV1<'scan, 'source> {
             RecordKindV1::Marker { section, .. } => {
                 Err(marker_error(expected, section, line.number))
             }
-            RecordKindV1::Case | RecordKindV1::Trace => Err(ordering(line.number)),
+            RecordKindV1::Case(_) | RecordKindV1::Trace => Err(ordering(line.number)),
         }
     }
 
@@ -74,7 +74,9 @@ impl<'scan, 'source> StateV1<'scan, 'source> {
             RecordKindV1::Marker {
                 section: observed, ..
             } => return Err(marker_error(section, observed, begin_line.number)),
-            RecordKindV1::Case | RecordKindV1::Trace => return Err(ordering(begin_line.number)),
+            RecordKindV1::Case(_) | RecordKindV1::Trace => {
+                return Err(ordering(begin_line.number));
+            }
         }
 
         loop {
@@ -96,9 +98,11 @@ impl<'scan, 'source> StateV1<'scan, 'source> {
                 RecordKindV1::Marker {
                     section: observed, ..
                 } => return Err(marker_error(section, observed, line.number)),
-                RecordKindV1::Case if body == BodyKindV1::Case => {}
+                RecordKindV1::Case(_) if body == BodyKindV1::Case => {}
                 RecordKindV1::Trace if body == BodyKindV1::Trace => {}
-                RecordKindV1::Case | RecordKindV1::Trace => return Err(ordering(line.number)),
+                RecordKindV1::Case(_) | RecordKindV1::Trace => {
+                    return Err(ordering(line.number));
+                }
             }
         }
     }

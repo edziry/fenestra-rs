@@ -1,4 +1,5 @@
 use super::super::error::{ArtifactDecodeError, ArtifactDecodeErrorKind, SectionKind, VersionKind};
+use super::super::primitive::property_value_shape;
 use super::super::scan::ScannedLine;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -14,8 +15,14 @@ pub(super) enum RecordKindV1 {
         section: SectionKind,
         role: MarkerRoleV1,
     },
-    Case,
+    Case(CaseRecordRoleV1),
     Trace,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CaseRecordRoleV1 {
+    Transaction { explicitly_empty: bool },
+    Operation,
 }
 
 pub(super) fn classify_line_v1(
@@ -50,7 +57,9 @@ pub(super) fn classify_line_v1(
         Some("trace-begin") if fields.len() == 3 => Ok(begin_marker(SectionKind::Trace)),
         Some("trace-end") if fields.len() == 1 => Ok(end_marker(SectionKind::Trace)),
         Some("end") if fields.len() == 1 => Ok(singleton(SectionKind::End)),
-        Some("tx") if fields.len() == 3 => Ok(RecordKindV1::Case),
+        Some("tx") if fields.len() == 3 => Ok(RecordKindV1::Case(CaseRecordRoleV1::Transaction {
+            explicitly_empty: fields[2] == "0",
+        })),
         Some("op") => classify_operation(&fields, line.number),
         Some("event") => classify_event(&fields, line.number),
         _ => Err(malformed(line.number)),
@@ -115,13 +124,31 @@ fn reject_future_version(
 }
 
 fn classify_failure(fields: &[&str], line: u32) -> Result<RecordKindV1, ArtifactDecodeError> {
-    let ["failure", scope, _, _, fingerprint, _, _, _, _] = fields else {
+    let [
+        "failure",
+        scope,
+        _,
+        _,
+        fingerprint,
+        location,
+        field,
+        expected,
+        observed,
+    ] = fields
+    else {
         return Err(malformed(line));
     };
     if !matches!(
         *fingerprint,
         "candidate-rejected" | "state-mismatch" | "identity-mismatch"
     ) {
+        return Err(malformed(line));
+    }
+    if !valid_location_shape(location)
+        || !valid_fingerprint_field(field)
+        || !valid_summary_shape(expected, line)?
+        || !valid_summary_shape(observed, line)?
+    {
         return Err(malformed(line));
     }
     match *scope {
@@ -132,25 +159,23 @@ fn classify_failure(fields: &[&str], line: u32) -> Result<RecordKindV1, Artifact
 }
 
 fn classify_operation(fields: &[&str], line: u32) -> Result<RecordKindV1, ArtifactDecodeError> {
-    let valid = matches!(
-        fields,
-        ["op", _, "set", _, _, _]
-            | ["op", _, "insert" | "move", _, _, _]
-            | ["op", _, "update", _, _, _, _]
-            | ["op", _, "remove", _, _]
-    );
-    if valid {
-        Ok(RecordKindV1::Case)
-    } else {
-        Err(malformed(line))
+    match fields {
+        ["op", _, "set", _, _, value] => property_value_shape(value, line)?,
+        ["op", _, "update", _, _, _, value] => property_value_shape(value, line)?,
+        ["op", _, "insert" | "move", _, _, _] | ["op", _, "remove", _, _] => {}
+        _ => return Err(malformed(line)),
     }
+    Ok(RecordKindV1::Case(CaseRecordRoleV1::Operation))
 }
 
 fn classify_event(fields: &[&str], line: u32) -> Result<RecordKindV1, ArtifactDecodeError> {
-    let ["event", _, _, _, _, _, outcome, _, _, comparison] = fields else {
+    let ["event", _, _, _, _, _, outcome, _, invalidation, comparison] = fields else {
         return Err(malformed(line));
     };
-    if !valid_outcome(outcome) || !matches!(*comparison, "match" | "mismatch") {
+    if !valid_outcome(outcome)
+        || !valid_invalidation_shape(invalidation)
+        || !matches!(*comparison, "match" | "mismatch")
+    {
         return Err(malformed(line));
     }
     Ok(RecordKindV1::Trace)
@@ -184,6 +209,84 @@ fn valid_rejection_code(value: &str) -> bool {
             | "index-out-of-bounds"
             | "generation-exhausted"
             | "invariant-violation"
+    )
+}
+
+fn valid_location_shape(value: &str) -> bool {
+    value == "global" || value.starts_with("node:") || value.starts_with("fragment:")
+}
+
+fn valid_fingerprint_field(value: &str) -> bool {
+    matches!(
+        value,
+        "candidate-outcome"
+            | "template"
+            | "component"
+            | "property"
+            | "parent"
+            | "child-order"
+            | "fragment-binding"
+            | "keyed-order"
+            | "node-count"
+            | "fragment-count"
+            | "property-count"
+            | "identity-lifecycle"
+    )
+}
+
+fn valid_summary_shape(value: &str, line: u32) -> Result<bool, ArtifactDecodeError> {
+    if matches!(
+        value,
+        "none"
+            | "binding:present"
+            | "binding:absent"
+            | "kind:accept"
+            | "absent"
+            | "preserved"
+            | "fresh"
+            | "retired"
+            | "distinct"
+            | "aliased"
+    ) {
+        return Ok(true);
+    }
+    let Some((kind, payload)) = value.split_once(':') else {
+        return Ok(false);
+    };
+    match kind {
+        "count" | "template" | "component" | "node" | "nodes" | "keys" => Ok(true),
+        "property" => {
+            let Some((_, value)) = payload.split_once(':') else {
+                return Ok(false);
+            };
+            property_value_shape(value, line).map(|()| true)
+        }
+        "children" => Ok(payload == "-"
+            || payload.split(',').all(|entry| {
+                entry.is_empty() || entry.starts_with("s:") || entry.starts_with("r:")
+            })),
+        "kind" => Ok(valid_rejection_code(payload)),
+        "binding" => Ok(false),
+        _ => Ok(false),
+    }
+}
+
+fn valid_invalidation_shape(value: &str) -> bool {
+    value.is_empty() || value == "-" || value.split(',').all(valid_invalidation_word)
+}
+
+fn valid_invalidation_word(value: &str) -> bool {
+    matches!(
+        value,
+        "structure"
+            | "style-match"
+            | "intrinsic"
+            | "layout"
+            | "semantics"
+            | "hit-test"
+            | "paint"
+            | "composition"
+            | "surface"
     )
 }
 

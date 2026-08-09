@@ -3,7 +3,7 @@ use super::super::case::{
     inspect_case_records_v1,
 };
 use super::super::error::{
-    ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactLimitKind, VersionKind,
+    ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactLimitKind, CountKind, VersionKind,
 };
 use super::super::primitive::parse_u32;
 use super::boundary::{EnvelopeBoundariesV1, SectionBoundaryV1};
@@ -13,6 +13,7 @@ use super::decode::{
     parse_trace_declaration, records_byte_count,
 };
 use super::fingerprint::parse_failure_v1;
+use super::grammar::{CaseRecordRoleV1, RecordKindV1, classify_line_v1};
 use super::model::ArtifactReductionV1;
 
 const TRACE_BYTES_LIMIT: usize = 65_536;
@@ -22,6 +23,8 @@ const REDUCTION_EVALUATIONS_LIMIT: u32 = 4_096;
 pub(super) fn preflight_envelope_v1(
     envelope: &EnvelopeBoundariesV1<'_>,
 ) -> Result<(), ArtifactDecodeError> {
+    validate_nonempty_transactions_v1(envelope.original())?;
+    validate_nonempty_transactions_v1(envelope.minimized())?;
     validate_version_canonicality_v1(envelope)?;
     let _ = parse_fixture(&envelope.lines[2])?;
     let _ = parse_replay_config(&envelope.lines[3])?;
@@ -55,7 +58,38 @@ pub(super) fn preflight_envelope_v1(
         reduction,
         reduction_line: reduction_line.number,
     };
-    validate_limits_v1(&facts)
+    validate_limits_v1(&facts)?;
+    validate_counts_v1(&facts)
+}
+
+fn validate_nonempty_transactions_v1(
+    boundary: SectionBoundaryV1<'_, '_>,
+) -> Result<(), ArtifactDecodeError> {
+    let mut explicitly_empty = None;
+    for line in boundary.records() {
+        match classify_line_v1(line)? {
+            RecordKindV1::Case(CaseRecordRoleV1::Transaction {
+                explicitly_empty: true,
+            }) => {
+                if let Some(line) = explicitly_empty {
+                    return Err(malformed(line));
+                }
+                explicitly_empty = Some(line.number);
+            }
+            RecordKindV1::Case(CaseRecordRoleV1::Transaction {
+                explicitly_empty: false,
+            }) => {
+                if let Some(line) = explicitly_empty {
+                    return Err(malformed(line));
+                }
+            }
+            RecordKindV1::Case(CaseRecordRoleV1::Operation) => explicitly_empty = None,
+            RecordKindV1::Marker { .. } | RecordKindV1::Trace => {
+                return Err(malformed(line.number));
+            }
+        }
+    }
+    explicitly_empty.map_or(Ok(()), |line| Err(malformed(line)))
 }
 
 fn validate_version_canonicality_v1(
@@ -137,6 +171,66 @@ fn validate_limits_v1(facts: &EnvelopeLimitFactsV1) -> Result<(), ArtifactDecode
                 line,
             ));
         }
+    }
+    Ok(())
+}
+
+fn validate_counts_v1(facts: &EnvelopeLimitFactsV1) -> Result<(), ArtifactDecodeError> {
+    validate_case_counts_v1(facts.original)?;
+    validate_case_counts_v1(facts.minimized)?;
+    check_count(
+        facts.trace_declaration.events,
+        facts.trace_actual_events,
+        CountKind::TraceEvents,
+        facts.trace_declaration.line,
+    )?;
+    check_count(
+        facts.trace_declaration.bytes,
+        facts.trace_actual_bytes,
+        CountKind::TraceBytes,
+        facts.trace_declaration.line,
+    )
+}
+
+fn validate_case_counts_v1(case: CaseLimitFactsV1) -> Result<(), ArtifactDecodeError> {
+    check_count(
+        case.declaration.transactions,
+        case.inspection.transaction_count(),
+        CountKind::Transactions,
+        case.declaration.line,
+    )?;
+    check_count(
+        case.declaration.operations,
+        case.inspection.operation_count(),
+        CountKind::Operations,
+        case.declaration.line,
+    )?;
+    check_count(
+        case.declaration.bytes,
+        case.inspection.byte_count(),
+        CountKind::CaseBytes,
+        case.declaration.line,
+    )?;
+    if let Some(line) = case.inspection.transaction_count_mismatch_line() {
+        return Err(ArtifactDecodeError::at(
+            ArtifactDecodeErrorKind::CountMismatch(CountKind::OperationsPerTransaction),
+            line,
+        ));
+    }
+    Ok(())
+}
+
+fn check_count(
+    declared: u32,
+    actual: usize,
+    kind: CountKind,
+    line: u32,
+) -> Result<(), ArtifactDecodeError> {
+    if usize::try_from(declared).ok() != Some(actual) {
+        return Err(ArtifactDecodeError::at(
+            ArtifactDecodeErrorKind::CountMismatch(kind),
+            line,
+        ));
     }
     Ok(())
 }

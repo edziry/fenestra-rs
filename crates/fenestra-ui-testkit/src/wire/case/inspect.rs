@@ -8,6 +8,9 @@ use crate::wire::scan::ScannedLine;
 #[derive(Clone, Copy)]
 pub(in crate::wire) struct CaseInspectionV1 {
     byte_count: usize,
+    transaction_count: usize,
+    operation_count: usize,
+    transaction_count_mismatch_line: Option<u32>,
     transactions_limit_line: Option<u32>,
     operations_per_transaction_limit_line: Option<u32>,
     operations_limit_line: Option<u32>,
@@ -17,6 +20,18 @@ pub(in crate::wire) struct CaseInspectionV1 {
 impl CaseInspectionV1 {
     pub(in crate::wire) const fn byte_count(self) -> usize {
         self.byte_count
+    }
+
+    pub(in crate::wire) const fn transaction_count(self) -> usize {
+        self.transaction_count
+    }
+
+    pub(in crate::wire) const fn operation_count(self) -> usize {
+        self.operation_count
+    }
+
+    pub(in crate::wire) const fn transaction_count_mismatch_line(self) -> Option<u32> {
+        self.transaction_count_mismatch_line
     }
 
     pub(in crate::wire) const fn transactions_limit_line(self) -> Option<u32> {
@@ -42,12 +57,15 @@ pub(in crate::wire) fn inspect_case_records_v1(
 ) -> Result<CaseInspectionV1, ArtifactDecodeError> {
     let mut inspection = CaseInspectionV1 {
         byte_count,
+        transaction_count: 0,
+        operation_count: 0,
+        transaction_count_mismatch_line: None,
         transactions_limit_line: None,
         operations_per_transaction_limit_line: None,
         operations_limit_line: None,
         path_depth_limit_line: None,
     };
-    let mut current_transaction: Option<(u32, usize)> = None;
+    let mut current_transaction: Option<(u32, u32, usize)> = None;
     let mut transaction_count = 0_usize;
     let mut operation_count = 0_usize;
 
@@ -59,6 +77,7 @@ pub(in crate::wire) fn inspect_case_records_v1(
                 operation_count,
                 ..
             } => {
+                record_count_mismatch(&mut inspection, current_transaction.take());
                 transaction_count = transaction_count
                     .checked_add(1)
                     .ok_or_else(|| limit(ArtifactLimitKind::Transactions, line))?;
@@ -73,7 +92,7 @@ pub(in crate::wire) fn inspect_case_records_v1(
                 {
                     inspection.operations_per_transaction_limit_line = Some(line);
                 }
-                current_transaction = Some((line, 0));
+                current_transaction = Some((line, operation_count, 0));
             }
             ParsedRecord::Operation { line, depth, .. } => {
                 operation_count = operation_count
@@ -86,7 +105,7 @@ pub(in crate::wire) fn inspect_case_records_v1(
                 if depth > PATH_DEPTH_LIMIT && inspection.path_depth_limit_line.is_none() {
                     inspection.path_depth_limit_line = Some(line);
                 }
-                if let Some((transaction_line, count)) = current_transaction.as_mut() {
+                if let Some((transaction_line, _, count)) = current_transaction.as_mut() {
                     *count = count.checked_add(1).ok_or_else(|| {
                         limit(
                             ArtifactLimitKind::OperationsPerTransaction,
@@ -102,7 +121,24 @@ pub(in crate::wire) fn inspect_case_records_v1(
             }
         }
     }
+    record_count_mismatch(&mut inspection, current_transaction);
+    inspection.transaction_count = transaction_count;
+    inspection.operation_count = operation_count;
     Ok(inspection)
+}
+
+fn record_count_mismatch(
+    inspection: &mut CaseInspectionV1,
+    transaction: Option<(u32, u32, usize)>,
+) {
+    let Some((line, declared, actual)) = transaction else {
+        return;
+    };
+    if inspection.transaction_count_mismatch_line.is_none()
+        && usize::try_from(declared).ok() != Some(actual)
+    {
+        inspection.transaction_count_mismatch_line = Some(line);
+    }
 }
 
 fn limit(kind: ArtifactLimitKind, line: u32) -> ArtifactDecodeError {
