@@ -12,6 +12,8 @@ use crate::identity::IdentitySummaryV1;
 use crate::replay::{replay_case_v1, replay_case_with_trace_v1};
 use crate::wire::{CaseDecodeContextV1, decode_case_v1, encode_case_v1};
 
+mod terminal;
+
 #[test]
 fn successful_trace_retains_provenance_and_exact_case_coverage() {
     let fixture = RuntimeOracleFixtureV1::build().expect("fixture should validate");
@@ -136,15 +138,28 @@ fn logical_trace_rejects_invalid_shapes_and_nonterminal_completion() {
         assert_trace_mismatch(&case, replay_config, fault, identity, invalid, max_bytes);
     }
 
-    for terminal in [
-        rejection_event(TraceComparisonV1::Mismatch, 6, 0, InvalidationSet::NONE),
-        with_comparison(&events[7], TraceComparisonV1::Mismatch),
-    ] {
-        let mut invalid = events.clone();
-        invalid[7] = terminal;
-        invalid.push(events[7].clone());
-        assert_trace_mismatch(&case, replay_config, fault, identity, invalid, max_bytes);
-    }
+    let mut nonterminal_rejection = events.clone();
+    nonterminal_rejection[6] = rejection_like(&events[6]);
+    nonterminal_rejection[7] = with_coordinates(&events[7], 7, 7, vec![9], 5, 6);
+    assert_trace_mismatch(
+        &case,
+        replay_config,
+        fault,
+        identity,
+        nonterminal_rejection,
+        max_bytes,
+    );
+
+    let mut nonterminal_mismatch = events.clone();
+    nonterminal_mismatch[6] = with_comparison(&events[6], TraceComparisonV1::Mismatch);
+    assert_trace_mismatch(
+        &case,
+        replay_config,
+        fault,
+        identity,
+        nonterminal_mismatch,
+        max_bytes,
+    );
 
     let too_small = LogicalTraceV1::build(case, replay_config, fault, identity, events, 1)
         .expect_err("trace bytes should remain bounded");
@@ -217,11 +232,20 @@ fn directed_case(fixture: &RuntimeOracleFixtureV1) -> GeneratedCaseV1 {
 }
 
 fn prefix_identity(fixture: &RuntimeOracleFixtureV1, case: &GeneratedCaseV1) -> IdentitySummaryV1 {
+    identity_before_transaction(fixture, case, TransactionIdV1::new(7))
+}
+
+fn identity_before_transaction(
+    fixture: &RuntimeOracleFixtureV1,
+    case: &GeneratedCaseV1,
+    transaction: TransactionIdV1,
+) -> IdentitySummaryV1 {
     let bytes = encode_case_v1(case).expect("case should encode");
+    let marker = format!("tx|{}|", transaction.get());
     let last = bytes
-        .windows(b"tx|7|".len())
-        .position(|window| window == b"tx|7|")
-        .expect("directed final transaction should exist");
+        .windows(marker.len())
+        .position(|window| window == marker.as_bytes())
+        .expect("directed transaction should exist");
     let prefix = decode_case_v1(
         &bytes[..last],
         CaseDecodeContextV1::new(case.fixture_revision(), case.config(), case.seed()),
@@ -245,6 +269,21 @@ fn rejection_event(
         invalidation,
         comparison,
     )
+}
+
+fn rejection_like(event: &TraceEventV1) -> TraceEventV1 {
+    TraceEventV1::new(
+        event.sequence(),
+        event.transaction(),
+        event.operations().to_vec(),
+        event.before_generation(),
+        event.before_generation(),
+        TraceOutcomeV1::Reject(CandidateRejectionV1::CapacityOperations),
+        0,
+        InvalidationSet::NONE,
+        TraceComparisonV1::Mismatch,
+    )
+    .expect("event scalars should fit")
 }
 
 fn shaped_event(

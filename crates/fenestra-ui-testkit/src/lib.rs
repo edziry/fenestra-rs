@@ -41,7 +41,8 @@ pub mod prototype {
         PathSegmentV1,
     };
     pub use crate::trace::{
-        CandidateRejectionV1, LogicalTraceV1, TraceComparisonV1, TraceEventV1, TraceOutcomeV1,
+        CandidateRejectionV1, LogicalTraceV1, TraceComparisonV1, TraceEventV1, TraceFaultV1,
+        TraceOutcomeV1, TraceProvenanceV1, TraceTerminationV1,
     };
     pub use crate::wire::{
         ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactEncodeError, ArtifactLimitKind,

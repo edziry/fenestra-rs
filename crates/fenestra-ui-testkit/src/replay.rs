@@ -36,6 +36,26 @@ struct ReplayRunV1 {
 }
 
 impl ReplayReportV1 {
+    pub(crate) const fn new(
+        transaction_count: u32,
+        operation_count: usize,
+        verified_step_count: u32,
+        publication_count: u32,
+        noop_count: u32,
+        final_generation: u64,
+        identity: IdentitySummaryV1,
+    ) -> Self {
+        Self {
+            transaction_count,
+            operation_count,
+            verified_step_count,
+            publication_count,
+            noop_count,
+            final_generation,
+            identity,
+        }
+    }
+
     /// Returns the number of transactions supplied by the exact case.
     #[must_use]
     pub const fn transaction_count(self) -> u32 {
@@ -95,7 +115,9 @@ pub fn replay_case_with_trace_v1(
     let run = run_case_v1(fixture, case)?;
     LogicalTraceV1::build(
         case.clone(),
-        run.report,
+        fixture.replay_config(),
+        None,
+        run.report.identity(),
         run.events,
         fixture.harness_limits().trace_bytes(),
     )
