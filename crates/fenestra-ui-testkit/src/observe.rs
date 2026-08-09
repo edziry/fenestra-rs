@@ -75,8 +75,16 @@ pub(crate) fn observe_snapshot_against_view_v1<V: view::SnapshotViewV1 + ?Sized>
     view: &V,
     limits: HarnessLimitsV1,
 ) -> Result<ObservationOutcomeV1, HarnessError> {
-    let identities = bind::bind_expected_paths_v1(expected, view, limits)?;
-    if let Some(fingerprint) = diagnose::diagnose_node_fields_v1(expected, view, &identities)? {
+    let observed = bind::bind_expected_paths_v1(expected, view, limits)?;
+    if let Some(fingerprint) =
+        diagnose::diagnose_node_fields_v1(expected, view, observed.identities())?
+    {
+        return Ok(ObservationOutcomeV1::Mismatch(fingerprint));
+    }
+    if let Some(fingerprint) = diagnose::diagnose_fragments_v1(expected, &observed)? {
+        return Ok(ObservationOutcomeV1::Mismatch(fingerprint));
+    }
+    if let Some(fingerprint) = diagnose::diagnose_child_order_v1(expected, &observed)? {
         return Ok(ObservationOutcomeV1::Mismatch(fingerprint));
     }
     partial::observe_snapshot_indexed_v1(construction, view, limits)

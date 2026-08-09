@@ -1,5 +1,6 @@
 use fenestra_ui_runtime::prototype::NodeId;
 
+use super::bind::{BoundFragmentV1, BoundSnapshotV1};
 use super::limits::state_mismatch;
 use super::view::SnapshotViewV1;
 use crate::error::HarnessError;
@@ -7,7 +8,7 @@ use crate::fingerprint::{
     FailureFingerprintV1, FingerprintFieldV1, FingerprintLocationV1, FingerprintSummaryV1,
 };
 use crate::identity::IdentityIndexV1;
-use crate::semantic::{NodePathV1, NormalizedNodeV1, NormalizedStateV1};
+use crate::semantic::{NodePathV1, NormalizedChildGroupV1, NormalizedNodeV1, NormalizedStateV1};
 
 pub(super) fn diagnose_node_fields_v1<V: SnapshotViewV1 + ?Sized>(
     expected: &NormalizedStateV1,
@@ -55,6 +56,71 @@ pub(super) fn diagnose_node_fields_v1<V: SnapshotViewV1 + ?Sized>(
         }
         if let Some(fingerprint) = diagnose_parent(expected_node, node, view, identities)? {
             return Ok(Some(fingerprint));
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn diagnose_fragments_v1(
+    expected: &NormalizedStateV1,
+    observed: &BoundSnapshotV1,
+) -> Result<Option<FailureFingerprintV1>, HarnessError> {
+    for expected_fragment in expected.fragments() {
+        let location = FingerprintLocationV1::Fragment(expected_fragment.path().clone());
+        match observed
+            .fragment(expected_fragment.path())
+            .ok_or_else(state_mismatch)?
+        {
+            BoundFragmentV1::Absent => {
+                return fingerprint(
+                    location,
+                    FingerprintFieldV1::FragmentBinding,
+                    FingerprintSummaryV1::BindingPresent,
+                    FingerprintSummaryV1::BindingAbsent,
+                )
+                .map(Some);
+            }
+            BoundFragmentV1::Present(members) => {
+                let expected_keys = expected_fragment
+                    .members()
+                    .iter()
+                    .map(|member| member.key())
+                    .collect::<Vec<_>>();
+                let observed_keys = members.iter().map(|(key, _)| *key).collect::<Vec<_>>();
+                if expected_keys != observed_keys {
+                    return fingerprint(
+                        location,
+                        FingerprintFieldV1::KeyedOrder,
+                        FingerprintSummaryV1::Keys(expected_keys),
+                        FingerprintSummaryV1::Keys(observed_keys),
+                    )
+                    .map(Some);
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn diagnose_child_order_v1(
+    expected: &NormalizedStateV1,
+    observed: &BoundSnapshotV1,
+) -> Result<Option<FailureFingerprintV1>, HarnessError> {
+    for expected_node in expected.nodes() {
+        let expected_children = flattened_children(expected, expected_node)?;
+        let observed_children = observed
+            .children(expected_node.path())
+            .ok_or_else(state_mismatch)?;
+        let observed_paths =
+            observed_child_paths(&expected_children, observed_children, observed.identities())?;
+        if expected_children != observed_paths {
+            return fingerprint(
+                FingerprintLocationV1::Node(expected_node.path().clone()),
+                FingerprintFieldV1::ChildOrder,
+                FingerprintSummaryV1::Nodes(expected_children),
+                FingerprintSummaryV1::Nodes(observed_paths),
+            )
+            .map(Some);
         }
     }
     Ok(None)
@@ -127,6 +193,47 @@ fn unique_node_path(
         return Err(state_mismatch());
     }
     Ok(path.clone())
+}
+
+fn flattened_children(
+    state: &NormalizedStateV1,
+    node: &NormalizedNodeV1,
+) -> Result<Vec<NodePathV1>, HarnessError> {
+    let mut children = Vec::new();
+    for group in node.child_groups() {
+        match group {
+            NormalizedChildGroupV1::Static(path) => children.push(path.clone()),
+            NormalizedChildGroupV1::Region(path) => {
+                let fragment = state.fragment(path).ok_or_else(state_mismatch)?;
+                children.extend(
+                    fragment
+                        .members()
+                        .iter()
+                        .map(|member| member.node().clone()),
+                );
+            }
+        }
+    }
+    Ok(children)
+}
+
+fn observed_child_paths(
+    expected: &[NodePathV1],
+    observed: &[NodeId],
+    identities: &IdentityIndexV1,
+) -> Result<Vec<NodePathV1>, HarnessError> {
+    observed
+        .iter()
+        .enumerate()
+        .map(|(index, node)| {
+            if let Some(path) = expected.get(index)
+                && identities.node(path) == Some(*node)
+            {
+                return Ok(path.clone());
+            }
+            unique_node_path(identities, *node)
+        })
+        .collect()
 }
 
 fn node_summary(path: Option<&NodePathV1>) -> FingerprintSummaryV1 {
