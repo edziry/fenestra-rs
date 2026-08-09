@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use fenestra_ui_ir::prototype::{PropertyValue, ValidatedConstruction};
 use fenestra_ui_runtime::prototype::CommittedRuntimeSnapshot;
 
@@ -9,86 +11,73 @@ struct CleanMember {
     value: PropertyValue,
 }
 
-pub struct CleanModel {
+struct CleanState {
     root_width: PropertyValue,
-    default_member_value: PropertyValue,
     members: Vec<CleanMember>,
+}
+
+pub struct CleanModel {
+    construction: ValidatedConstruction,
+    root_width: Option<PropertyValue>,
+    keys: Vec<u64>,
+    member_values: HashMap<u64, PropertyValue>,
 }
 
 impl CleanModel {
     pub fn from_construction(construction: &ValidatedConstruction) -> Self {
-        let root = construction.root_factory();
         let region = construction.region(LIST).expect("list should resolve");
-        let default_member_value = region
-            .repeat_body()
-            .effective_value(VALUE)
-            .expect("member value should resolve")
-            .clone();
         Self {
-            root_width: root
-                .effective_value(WIDTH)
-                .expect("root width should resolve")
-                .clone(),
-            members: region
-                .initial_keys()
-                .map(|key| CleanMember {
-                    key: key.value(),
-                    value: default_member_value.clone(),
-                })
-                .collect(),
-            default_member_value,
+            construction: construction.clone(),
+            root_width: None,
+            keys: region.initial_keys().map(|key| key.value()).collect(),
+            member_values: HashMap::new(),
         }
     }
 
     pub fn set_root_width(&mut self, value: i32) {
-        self.root_width = PropertyValue::ScalarI32(value);
+        self.root_width = Some(PropertyValue::ScalarI32(value));
     }
 
     pub fn insert(&mut self, key: u64, final_index: usize) {
-        self.members.insert(
-            final_index,
-            CleanMember {
-                key,
-                value: self.default_member_value.clone(),
-            },
-        );
+        self.keys.insert(final_index, key);
     }
 
     pub fn move_key(&mut self, key: u64, final_index: usize) {
         let old_index = self
-            .members
+            .keys
             .iter()
-            .position(|member| member.key == key)
+            .position(|candidate| *candidate == key)
             .expect("model key should exist");
-        let member = self.members.remove(old_index);
-        self.members.insert(final_index, member);
+        let key = self.keys.remove(old_index);
+        self.keys.insert(final_index, key);
     }
 
     pub fn update(&mut self, key: u64, value: i32) {
-        self.members
-            .iter_mut()
-            .find(|member| member.key == key)
-            .expect("model key should exist")
-            .value = PropertyValue::ScalarI32(value);
+        assert!(self.keys.contains(&key), "model key should exist");
+        self.member_values
+            .insert(key, PropertyValue::ScalarI32(value));
     }
 
     pub fn remove(&mut self, key: u64) {
         let index = self
-            .members
+            .keys
             .iter()
-            .position(|member| member.key == key)
+            .position(|candidate| *candidate == key)
             .expect("model key should exist");
-        self.members.remove(index);
+        self.keys.remove(index);
+        self.member_values.remove(&key);
     }
 
     pub fn assert_matches(&self, committed: &CommittedRuntimeSnapshot) {
+        let expected = self.reconstruct();
         let root = committed.root();
         let list = committed.fragment(root, LIST).expect("list should be live");
-        assert_eq!(committed.property(root, WIDTH), Some(&self.root_width));
+        assert_eq!(committed.property(root, WIDTH), Some(&expected.root_width));
         let actual = committed.keyed_members(list).unwrap().collect::<Vec<_>>();
         assert_eq!(
             actual.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
-            self.members
+            expected
+                .members
                 .iter()
                 .map(|member| member.key)
                 .collect::<Vec<_>>()
@@ -97,8 +86,8 @@ impl CleanModel {
             committed.children(root).unwrap()[1..],
             actual.iter().map(|(_, node)| *node).collect::<Vec<_>>()
         );
-        for (expected, (_, node)) in self.members.iter().zip(actual) {
-            assert_eq!(committed.property(node, VALUE), Some(&expected.value));
+        for (member, (_, node)) in expected.members.iter().zip(actual) {
+            assert_eq!(committed.property(node, VALUE), Some(&member.value));
             let nested = committed
                 .fragment(node, NESTED_LIST)
                 .expect("nested fragment should be rebuilt");
@@ -107,12 +96,37 @@ impl CleanModel {
     }
 
     pub fn initial_keys_are_present(&self) {
-        assert_eq!(
-            self.members
-                .iter()
-                .map(|member| member.key)
-                .collect::<Vec<_>>(),
-            vec![KEY, SECOND_KEY]
-        );
+        assert_eq!(self.keys, vec![KEY, SECOND_KEY]);
+    }
+
+    fn reconstruct(&self) -> CleanState {
+        let root = self.construction.root_factory();
+        let repeat = self
+            .construction
+            .region(LIST)
+            .expect("list should resolve")
+            .repeat_body();
+        let root_width = self.root_width.clone().unwrap_or_else(|| {
+            root.effective_value(WIDTH)
+                .expect("root width should resolve")
+                .clone()
+        });
+        let members = self
+            .keys
+            .iter()
+            .map(|key| CleanMember {
+                key: *key,
+                value: self.member_values.get(key).cloned().unwrap_or_else(|| {
+                    repeat
+                        .effective_value(VALUE)
+                        .expect("member value should resolve")
+                        .clone()
+                }),
+            })
+            .collect();
+        CleanState {
+            root_width,
+            members,
+        }
     }
 }
