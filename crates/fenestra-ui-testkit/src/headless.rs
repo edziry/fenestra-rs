@@ -2,6 +2,8 @@ mod fixture;
 mod oracle;
 mod platform;
 mod renderer;
+mod runner;
+mod trace;
 
 pub use fixture::HeadlessFixtureV1;
 pub use oracle::{
@@ -19,4 +21,10 @@ pub use platform::{
 };
 pub use renderer::{
     HeadlessRendererErrorKindV1, HeadlessRendererErrorV1, headless_frame_resource_v1,
+};
+pub use runner::{HeadlessResultV1, HeadlessRunErrorV1, HeadlessRunV1, run_headless_spine_v1};
+pub use trace::{
+    HeadlessFailureCauseV1, HeadlessInputKindV1, HeadlessOutcomeV1, HeadlessTraceCapacityV1,
+    HeadlessTraceEventV1, HeadlessTraceProjectionCountsV1, HeadlessTraceQueueStatsV1,
+    HeadlessTraceRendererStatsV1, HeadlessTraceStageV1, HeadlessTraceV1,
 };

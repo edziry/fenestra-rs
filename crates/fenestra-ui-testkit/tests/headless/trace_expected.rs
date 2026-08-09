@@ -24,7 +24,7 @@ pub(super) struct ExpectedEvent {
     pub(super) target: HeadlessPointerTargetV1,
     pub(super) frame: Option<u64>,
     pub(super) control: Option<u64>,
-    pub(super) state: State,
+    state: State,
 }
 
 pub fn assert_headless_events(events: &[HeadlessTraceEventV1], domain: FakeClockDomainV1) {
