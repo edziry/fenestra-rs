@@ -1,4 +1,4 @@
-use fenestra_ui_ir::prototype::StructuralRegionId;
+use fenestra_ui_ir::prototype::{InvalidationClass, InvalidationSet, StructuralRegionId};
 use fenestra_ui_runtime::prototype::UiRuntime;
 
 use crate::case::{GeneratedCaseV1, GeneratorConfigV1, SeedV1, TransactionIdV1, TransactionV1};
@@ -133,24 +133,26 @@ fn resolution_is_observable_before_candidate_staging() {
 
 #[test]
 fn commit_shape_rejects_incoherent_publication_observations() {
-    let no_op = CommitShapeV1::new(true, true, 4, 4, 4, 0, true);
-    let publication = CommitShapeV1::new(false, false, 4, 5, 5, 1, false);
+    let none = InvalidationSet::NONE;
+    let paint = InvalidationSet::from_class(InvalidationClass::Paint);
+    let no_op = CommitShapeV1::new(true, true, 4, 4, 4, 0, none);
+    let publication = CommitShapeV1::new(false, false, 4, 5, 5, 1, paint);
 
     assert!(!verify_commit_shape(no_op).expect("coherent no-op should validate"));
     assert!(verify_commit_shape(publication).expect("coherent publication should validate"));
 
     let incoherent = [
-        CommitShapeV1::new(true, false, 4, 4, 4, 0, true),
-        CommitShapeV1::new(true, true, 4, 5, 5, 0, true),
-        CommitShapeV1::new(true, true, 4, 4, 5, 0, true),
-        CommitShapeV1::new(true, true, 4, 4, 4, 1, true),
-        CommitShapeV1::new(true, true, 4, 4, 4, 0, false),
-        CommitShapeV1::new(false, true, 4, 5, 5, 1, false),
-        CommitShapeV1::new(false, false, 4, 4, 4, 1, false),
-        CommitShapeV1::new(false, false, 4, 5, 4, 1, false),
-        CommitShapeV1::new(false, false, 4, 5, 5, 0, false),
-        CommitShapeV1::new(false, false, 4, 5, 5, 1, true),
-        CommitShapeV1::new(false, false, u64::MAX, 0, 0, 1, false),
+        CommitShapeV1::new(true, false, 4, 4, 4, 0, none),
+        CommitShapeV1::new(true, true, 4, 5, 5, 0, none),
+        CommitShapeV1::new(true, true, 4, 4, 5, 0, none),
+        CommitShapeV1::new(true, true, 4, 4, 4, 1, none),
+        CommitShapeV1::new(true, true, 4, 4, 4, 0, paint),
+        CommitShapeV1::new(false, true, 4, 5, 5, 1, paint),
+        CommitShapeV1::new(false, false, 4, 4, 4, 1, paint),
+        CommitShapeV1::new(false, false, 4, 5, 4, 1, paint),
+        CommitShapeV1::new(false, false, 4, 5, 5, 0, paint),
+        CommitShapeV1::new(false, false, 4, 5, 5, 1, none),
+        CommitShapeV1::new(false, false, u64::MAX, 0, 0, 1, paint),
     ];
 
     for shape in incoherent {

@@ -1,7 +1,4 @@
-use fenestra_ui_runtime::prototype::{
-    CommitReceipt, CommittedRuntimeSnapshot, RuntimeInitializationError, TransactionError,
-    UiRuntime,
-};
+use fenestra_ui_runtime::prototype::{RuntimeInitializationError, TransactionError, UiRuntime};
 
 use crate::case::{
     GeneratedCaseV1, OperationIdV1, REGISTERED_FIXTURE_REVISION_V1, TransactionIdV1,
@@ -13,87 +10,13 @@ use crate::identity::{IdentityLedgerV1, IdentitySummaryV1};
 use crate::model::clean_rebuild_v1;
 use crate::observe::observe_snapshot_indexed_v1;
 use crate::resolve::ResolvedBaseV1;
+use crate::trace::{LogicalTraceV1, TraceComparisonV1, TraceEventV1, TraceOutcomeV1};
 
+mod commit;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy)]
-pub(crate) struct CommitShapeV1 {
-    receipt_empty: bool,
-    same_state: bool,
-    before_generation: u64,
-    after_generation: u64,
-    receipt_generation: u64,
-    mutation_count: usize,
-    invalidation_empty: bool,
-}
-
-impl CommitShapeV1 {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) const fn new(
-        receipt_empty: bool,
-        same_state: bool,
-        before_generation: u64,
-        after_generation: u64,
-        receipt_generation: u64,
-        mutation_count: usize,
-        invalidation_empty: bool,
-    ) -> Self {
-        Self {
-            receipt_empty,
-            same_state,
-            before_generation,
-            after_generation,
-            receipt_generation,
-            mutation_count,
-            invalidation_empty,
-        }
-    }
-
-    fn observe(
-        before: &CommittedRuntimeSnapshot,
-        after: &CommittedRuntimeSnapshot,
-        receipt: &CommitReceipt,
-    ) -> Self {
-        Self::new(
-            receipt.is_empty(),
-            before.shares_state_with(after),
-            before.generation().get(),
-            after.generation().get(),
-            receipt.generation().get(),
-            receipt.mutations().count(),
-            receipt.invalidation().is_empty(),
-        )
-    }
-}
-
-pub(crate) fn verify_commit_shape(shape: CommitShapeV1) -> Result<bool, HarnessError> {
-    if shape.receipt_empty {
-        if !shape.same_state
-            || shape.after_generation != shape.before_generation
-            || shape.receipt_generation != shape.after_generation
-            || shape.mutation_count != 0
-            || !shape.invalidation_empty
-        {
-            return Err(trace_error());
-        }
-        return Ok(false);
-    }
-
-    let next_generation = shape
-        .before_generation
-        .checked_add(1)
-        .ok_or_else(trace_error)?;
-    if shape.same_state
-        || shape.after_generation != next_generation
-        || shape.receipt_generation != shape.after_generation
-        || shape.mutation_count == 0
-        || shape.invalidation_empty
-    {
-        return Err(trace_error());
-    }
-    Ok(true)
-}
+use commit::{CommitShapeV1, verify_commit_shape};
 
 /// Scalar, physical-identity-free result of one complete V1 replay.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -105,6 +28,11 @@ pub struct ReplayReportV1 {
     noop_count: u32,
     final_generation: u64,
     identity: IdentitySummaryV1,
+}
+
+struct ReplayRunV1 {
+    report: ReplayReportV1,
+    events: Vec<TraceEventV1>,
 }
 
 impl ReplayReportV1 {
@@ -156,6 +84,27 @@ pub fn replay_case_v1(
     fixture: &RuntimeOracleFixtureV1,
     case: &GeneratedCaseV1,
 ) -> Result<ReplayReportV1, HarnessError> {
+    run_case_v1(fixture, case).map(|run| run.report)
+}
+
+/// Replays one exact case and retains its bounded canonical logical trace.
+pub fn replay_case_with_trace_v1(
+    fixture: &RuntimeOracleFixtureV1,
+    case: &GeneratedCaseV1,
+) -> Result<LogicalTraceV1, HarnessError> {
+    let run = run_case_v1(fixture, case)?;
+    LogicalTraceV1::build(
+        case.clone(),
+        run.report,
+        run.events,
+        fixture.harness_limits().trace_bytes(),
+    )
+}
+
+fn run_case_v1(
+    fixture: &RuntimeOracleFixtureV1,
+    case: &GeneratedCaseV1,
+) -> Result<ReplayRunV1, HarnessError> {
     let (transaction_count, operation_count) = validate_case(fixture, case)?;
     let limits = fixture.harness_limits();
     let mut desired = DesiredStateV1::from_construction(fixture.construction(), limits)?;
@@ -180,6 +129,7 @@ pub fn replay_case_v1(
     let mut verified_step_count = 0_u32;
     let mut publication_count = 0_u32;
     let mut noop_count = 0_u32;
+    let mut events = Vec::with_capacity(case.transactions().len());
     for transaction in case.transactions() {
         let transaction_id = transaction.id();
         let base_snapshot = runtime.committed();
@@ -234,11 +184,34 @@ pub fn replay_case_v1(
             .map_err(|error| error.at_transaction(transaction_id))?;
         let published = verify_commit_shape(commit_shape)
             .map_err(|error| error.at_transaction(transaction_id))?;
+        let outcome = if published {
+            TraceOutcomeV1::Commit
+        } else {
+            TraceOutcomeV1::Noop
+        };
         if published {
             increment(&mut publication_count)?;
         } else {
             increment(&mut noop_count)?;
         }
+        let operation_ids = transaction
+            .operations()
+            .iter()
+            .map(|operation| operation.id())
+            .collect();
+        let event = TraceEventV1::new(
+            verified_step_count,
+            transaction_id,
+            operation_ids,
+            commit_shape.before_generation(),
+            commit_shape.after_generation(),
+            outcome,
+            commit_shape.mutation_count(),
+            commit_shape.invalidation(),
+            TraceComparisonV1::Match,
+        )
+        .map_err(|error| error.at_transaction(transaction_id))?;
+        events.push(event);
         increment(&mut verified_step_count)?;
         desired = draft;
 
@@ -250,14 +223,17 @@ pub fn replay_case_v1(
     }
 
     let final_generation = runtime.committed().generation().get();
-    Ok(ReplayReportV1 {
-        transaction_count,
-        operation_count,
-        verified_step_count,
-        publication_count,
-        noop_count,
-        final_generation,
-        identity: ledger.summary(),
+    Ok(ReplayRunV1 {
+        report: ReplayReportV1 {
+            transaction_count,
+            operation_count,
+            verified_step_count,
+            publication_count,
+            noop_count,
+            final_generation,
+            identity: ledger.summary(),
+        },
+        events,
     })
 }
 

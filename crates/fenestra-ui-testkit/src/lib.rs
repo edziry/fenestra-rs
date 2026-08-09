@@ -15,6 +15,8 @@ mod observe;
 mod replay;
 mod resolve;
 mod semantic;
+mod trace;
+mod wire;
 
 /// Unstable cross-crate surface used only by unpublished feasibility probes.
 #[doc(hidden)]
@@ -32,10 +34,17 @@ pub mod prototype {
     pub use crate::identity::IdentitySummaryV1;
     pub use crate::model::clean_rebuild_v1;
     pub use crate::observe::observe_snapshot_v1;
-    pub use crate::replay::{ReplayReportV1, replay_case_v1};
+    pub use crate::replay::{ReplayReportV1, replay_case_v1, replay_case_with_trace_v1};
     pub use crate::semantic::{
         FragmentPathV1, NodePathV1, NormalizedChildGroupV1, NormalizedFragmentV1,
         NormalizedMemberV1, NormalizedNodeV1, NormalizedPropertyV1, NormalizedStateV1,
         PathSegmentV1,
+    };
+    pub use crate::trace::{
+        CandidateRejectionV1, LogicalTraceV1, TraceComparisonV1, TraceEventV1, TraceOutcomeV1,
+    };
+    pub use crate::wire::{
+        ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactEncodeError, ArtifactLimitKind,
+        CaseDecodeContextV1, CountKind, SectionKind, VersionKind, decode_case_v1, encode_case_v1,
     };
 }
