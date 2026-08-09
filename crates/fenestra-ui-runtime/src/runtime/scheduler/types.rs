@@ -5,6 +5,7 @@ use fenestra_ui_ir::prototype::InvalidationSet;
 
 use super::super::error::TransactionErrorKind;
 use super::super::state::RuntimeGeneration;
+use super::frame::FrameWork;
 
 pub(super) const CONTROL_ENVELOPE_BYTES: usize = 32;
 pub(super) const VISUAL_ENVELOPE_BYTES: usize = 40;
@@ -138,6 +139,20 @@ pub enum SchedulerErrorKind {
     RetainedGenerationCapacity,
     /// The supplied logical clock moved backward.
     TickRegression,
+    /// Adapter feedback does not match the current scheduler phase.
+    InputOutOfOrder,
+    /// Adapter feedback names an offer other than the outstanding one.
+    FrameIdMismatch,
+    /// An unresolved renderer offer blocks another state publication.
+    ControlPending,
+    /// A checked scheduler identifier or accounting operation overflowed.
+    ArithmeticExhausted,
+    /// A completion observation names another renderer epoch.
+    ForeignRendererEpoch,
+    /// A completion observation regressed below the accepted watermark.
+    CompletionRegression,
+    /// A completion observation exceeds the latest accepted submission.
+    CompletionBeyondAccepted,
     /// The underlying atomic transaction failed.
     Transaction(TransactionErrorKind),
 }
@@ -189,10 +204,12 @@ impl fmt::Display for SchedulerError {
 impl Error for SchedulerError {}
 
 /// Adapter action emitted by one deterministic scheduler turn.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SchedulerAction {
     /// Ask the platform for one future frame-ready observation.
     RequestFrame,
+    /// Offer immutable committed work to the renderer for atomic admission.
+    OfferFrame(FrameWork),
 }
 
 /// Owned summary of one scheduler-controlled transaction attempt.
@@ -269,6 +286,20 @@ impl QueueStats {
         }
     }
 
+    pub(super) const fn counted(
+        items: usize,
+        accounted_bytes: usize,
+        earliest_tick: SchedulerTick,
+        latest_tick: SchedulerTick,
+    ) -> Self {
+        Self {
+            items,
+            accounted_bytes,
+            earliest_tick: Some(earliest_tick),
+            latest_tick: Some(latest_tick),
+        }
+    }
+
     /// Returns the accepted item count.
     #[must_use]
     pub const fn items(self) -> usize {
@@ -298,16 +329,23 @@ impl QueueStats {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SchedulerStats {
     visual: QueueStats,
+    in_flight: QueueStats,
 }
 
 impl SchedulerStats {
-    pub(super) const fn new(visual: QueueStats) -> Self {
-        Self { visual }
+    pub(super) const fn new(visual: QueueStats, in_flight: QueueStats) -> Self {
+        Self { visual, in_flight }
     }
 
     /// Returns the replaceable visual lane accounting.
     #[must_use]
     pub const fn visual(self) -> QueueStats {
         self.visual
+    }
+
+    /// Returns accepted renderer submission accounting.
+    #[must_use]
+    pub const fn in_flight(self) -> QueueStats {
+        self.in_flight
     }
 }

@@ -96,6 +96,7 @@ fn rejected_offer_returns_to_the_visual_lane_without_phantom_submission() {
     assert_eq!(offer.generation().get(), 1);
     assert!(offer.snapshot().shares_state_with(&scheduler.committed()));
     assert_eq!(offer.invalidation(), layout());
+    assert_eq!(offer.accounted_bytes(), 40);
     assert_eq!(offer.earliest_tick(), SchedulerTick::new(10));
     assert_eq!(offer.latest_tick(), SchedulerTick::new(10));
     assert_eq!(scheduler.stats().visual().items(), 1);
@@ -118,6 +119,18 @@ fn rejected_offer_returns_to_the_visual_lane_without_phantom_submission() {
     assert_ne!(retry.id(), offer.id());
     assert_eq!(retry.generation(), offer.generation());
     assert!(retry.snapshot().shares_state_with(offer.snapshot()));
+    assert_eq!(retry.invalidation(), offer.invalidation());
+    assert_eq!(retry.earliest_tick(), offer.earliest_tick());
+    assert_eq!(retry.latest_tick(), offer.latest_tick());
+    let stale_error = scheduler
+        .process_input(
+            SchedulerInput::AcceptFrame(offer.id()),
+            SchedulerTick::new(12),
+        )
+        .expect_err("late feedback must not accept a newer offer");
+    assert_eq!(stale_error.kind(), SchedulerErrorKind::FrameIdMismatch);
+    assert_eq!(scheduler.stats().visual().items(), 1);
+    assert_eq!(scheduler.stats().in_flight().items(), 0);
     let submission = accept_offer(&mut scheduler, retry.id(), 13);
     assert_eq!(submission.epoch(), RendererEpoch::new(0));
     assert_eq!(submission.token(), 0);

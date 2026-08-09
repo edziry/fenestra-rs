@@ -1,29 +1,37 @@
+mod frame;
+mod submission;
 mod types;
+
+use std::collections::VecDeque;
 
 use fenestra_ui_ir::prototype::InvalidationSet;
 
 use super::transaction::{UiRuntime, UiTransaction};
 use super::view::CommittedRuntimeSnapshot;
 
+pub use frame::{
+    CompletionWatermark, FrameId, FrameWork, RendererEpoch, SchedulerInput, SchedulerInputResult,
+    SubmissionId,
+};
+use frame::{SubmittedFrame, VisualState, VisualWork};
 use types::{CONTROL_ENVELOPE_BYTES, VISUAL_ENVELOPE_BYTES};
 pub use types::{
     QueueCapacity, QueueStats, ScheduledCommit, SchedulerAction, SchedulerCapacity, SchedulerError,
     SchedulerErrorKind, SchedulerLane, SchedulerStats, SchedulerTick,
 };
 
-struct PendingVisual {
-    snapshot: CommittedRuntimeSnapshot,
-    invalidation: InvalidationSet,
-    earliest_tick: SchedulerTick,
-    latest_tick: SchedulerTick,
-}
-
 /// Single-owner bounded scheduler around one logical UI runtime.
 pub struct UiScheduler {
     runtime: UiRuntime,
     capacity: SchedulerCapacity,
-    pending_visual: Option<PendingVisual>,
-    request_action_pending: bool,
+    visual: Option<VisualState>,
+    in_flight: VecDeque<SubmittedFrame>,
+    in_flight_bytes: usize,
+    renderer_epoch: RendererEpoch,
+    next_frame_id: Option<u64>,
+    next_submission_token: Option<u64>,
+    last_accepted_token: Option<u64>,
+    completed_token: Option<u64>,
     last_tick: Option<SchedulerTick>,
 }
 
@@ -34,8 +42,14 @@ impl UiScheduler {
         Ok(Self {
             runtime,
             capacity,
-            pending_visual: None,
-            request_action_pending: false,
+            visual: None,
+            in_flight: VecDeque::new(),
+            in_flight_bytes: 0,
+            renderer_epoch: RendererEpoch::new(0),
+            next_frame_id: Some(0),
+            next_submission_token: Some(0),
+            last_accepted_token: None,
+            completed_token: None,
             last_tick: None,
         })
     }
@@ -65,6 +79,13 @@ impl UiScheduler {
         tick: SchedulerTick,
     ) -> Result<ScheduledCommit, SchedulerError> {
         self.observe_tick(tick)?;
+        if matches!(self.visual, Some(VisualState::OfferAwaitingDisposition(_))) {
+            return Err(SchedulerError::new(
+                SchedulerErrorKind::ControlPending,
+                None,
+            ));
+        }
+
         let receipt = self.runtime.commit(transaction).map_err(|error| {
             SchedulerError::new(
                 SchedulerErrorKind::Transaction(error.kind()),
@@ -81,23 +102,7 @@ impl UiScheduler {
             return Ok(summary);
         }
 
-        let snapshot = self.runtime.committed();
-        match self.pending_visual.as_mut() {
-            Some(pending) => {
-                pending.snapshot = snapshot;
-                pending.invalidation = pending.invalidation.union(summary.invalidation());
-                pending.latest_tick = tick;
-            }
-            None => {
-                self.pending_visual = Some(PendingVisual {
-                    snapshot,
-                    invalidation: summary.invalidation(),
-                    earliest_tick: tick,
-                    latest_tick: tick,
-                });
-                self.request_action_pending = true;
-            }
-        }
+        self.coalesce_visual(self.runtime.committed(), summary.invalidation(), tick);
         Ok(summary)
     }
 
@@ -107,23 +112,88 @@ impl UiScheduler {
         tick: SchedulerTick,
     ) -> Result<Option<SchedulerAction>, SchedulerError> {
         self.observe_tick(tick)?;
-        if self.request_action_pending {
-            self.request_action_pending = false;
+        if let Some(VisualState::RequestOutstanding { action_pending, .. }) = self.visual.as_mut()
+            && *action_pending
+        {
+            *action_pending = false;
             return Ok(Some(SchedulerAction::RequestFrame));
         }
-        Ok(None)
+
+        if !matches!(self.visual, Some(VisualState::PendingPublication(_)))
+            || self.next_in_flight_bytes()?.is_none()
+        {
+            return Ok(None);
+        }
+        let frame_id = self.allocate_frame_id()?;
+        let Some(VisualState::PendingPublication(work)) = self.visual.take() else {
+            return Ok(None);
+        };
+        let frame = work.into_frame(frame_id);
+        self.visual = Some(VisualState::OfferAwaitingDisposition(frame.clone()));
+        Ok(Some(SchedulerAction::OfferFrame(frame)))
+    }
+
+    /// Processes one typed platform or renderer observation.
+    pub fn process_input(
+        &mut self,
+        input: SchedulerInput,
+        tick: SchedulerTick,
+    ) -> Result<SchedulerInputResult, SchedulerError> {
+        self.observe_tick(tick)?;
+        match input {
+            SchedulerInput::FrameReady => self.frame_ready(),
+            SchedulerInput::AcceptFrame(frame) => self.accept_frame(frame, tick),
+            SchedulerInput::RejectFrame(frame) => self.reject_frame(frame),
+            SchedulerInput::Complete(watermark) => self.complete(watermark),
+        }
     }
 
     /// Returns bounded lane accounting without retaining another snapshot.
     #[must_use]
     pub fn stats(&self) -> SchedulerStats {
         let visual = self
-            .pending_visual
+            .visual
             .as_ref()
-            .map_or_else(QueueStats::empty, |pending| {
-                QueueStats::occupied(pending.earliest_tick, pending.latest_tick)
+            .map_or_else(QueueStats::empty, |state| {
+                let (earliest, latest) = state.ticks();
+                QueueStats::occupied(earliest, latest)
             });
-        SchedulerStats::new(visual)
+        let in_flight = match (self.in_flight.front(), self.in_flight.back()) {
+            (Some(first), Some(last)) => QueueStats::counted(
+                self.in_flight.len(),
+                self.in_flight_bytes,
+                first.accepted_tick,
+                last.accepted_tick,
+            ),
+            _ => QueueStats::empty(),
+        };
+        SchedulerStats::new(visual, in_flight)
+    }
+
+    fn coalesce_visual(
+        &mut self,
+        snapshot: CommittedRuntimeSnapshot,
+        invalidation: InvalidationSet,
+        tick: SchedulerTick,
+    ) {
+        match self.visual.as_mut() {
+            Some(VisualState::RequestOutstanding { work, .. })
+            | Some(VisualState::PendingPublication(work)) => {
+                work.replace(snapshot, invalidation, tick);
+            }
+            Some(VisualState::OfferAwaitingDisposition(_)) => {}
+            None => {
+                self.visual = Some(VisualState::RequestOutstanding {
+                    work: VisualWork {
+                        snapshot,
+                        invalidation,
+                        earliest_tick: tick,
+                        latest_tick: tick,
+                    },
+                    action_pending: true,
+                });
+            }
+        }
     }
 
     fn observe_tick(&mut self, tick: SchedulerTick) -> Result<(), SchedulerError> {

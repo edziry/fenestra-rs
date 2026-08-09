@@ -24,8 +24,10 @@ pub use mutation::{
     MutationRecordView, PropertyChangeView,
 };
 pub use scheduler::{
-    QueueCapacity, QueueStats, ScheduledCommit, SchedulerAction, SchedulerCapacity, SchedulerError,
-    SchedulerErrorKind, SchedulerLane, SchedulerStats, SchedulerTick, UiScheduler,
+    CompletionWatermark, FrameId, FrameWork, QueueCapacity, QueueStats, RendererEpoch,
+    ScheduledCommit, SchedulerAction, SchedulerCapacity, SchedulerError, SchedulerErrorKind,
+    SchedulerInput, SchedulerInputResult, SchedulerLane, SchedulerStats, SchedulerTick,
+    SubmissionId, UiScheduler,
 };
 pub use state::RuntimeGeneration;
 pub use transaction::{CommitReceipt, UiRuntime, UiTransaction};
