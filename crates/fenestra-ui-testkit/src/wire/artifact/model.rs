@@ -5,6 +5,7 @@ use fenestra_ui_runtime::prototype::RuntimeCapacity;
 use crate::case::{GeneratedCaseV1, GeneratorConfigV1, SeedV1};
 use crate::failure::ReplayFailureV1;
 use crate::fixture::ReplayConfigV1;
+use crate::reducer::ReductionCompletionV1;
 use crate::trace::{TraceEventV1, TraceFaultV1};
 
 /// Declared fixture metadata retained by one decoded V1 failure artifact.
@@ -140,24 +141,6 @@ impl PartialEq<ReplayConfigV1> for ArtifactReplayConfigV1 {
     fn eq(&self, other: &ReplayConfigV1) -> bool {
         self.runtime_capacity()
             .is_some_and(|capacity| capacity == other.runtime_capacity())
-    }
-}
-
-/// Completion status recorded by the deterministic V1 reducer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReductionCompletionV1 {
-    /// No remaining V1 transform preserved the target fingerprint.
-    FixedPoint,
-    /// The configured evaluation budget was consumed first.
-    BudgetExhausted,
-}
-
-impl ReductionCompletionV1 {
-    pub(super) const fn word(self) -> &'static str {
-        match self {
-            Self::FixedPoint => "fixed-point",
-            Self::BudgetExhausted => "budget-exhausted",
-        }
     }
 }
 

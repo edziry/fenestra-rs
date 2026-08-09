@@ -15,12 +15,12 @@ mod tests;
 use super::error::{ArtifactDecodeError, ArtifactDecodeErrorKind, ArtifactLimitKind};
 use super::scan::{ARTIFACT_BYTES_LIMIT, scan_lines};
 
+pub use crate::reducer::ReductionCompletionV1;
 pub(super) use boundary::EnvelopeBoundariesV1;
 pub use decode::decode_failure_artifact_v1;
 pub use encode::encode_failure_artifact_v1;
 pub use model::{
     ArtifactFixtureMetadataV1, ArtifactReductionV1, ArtifactReplayConfigV1, FailureArtifactV1,
-    ReductionCompletionV1,
 };
 
 pub(super) fn scan_envelope_v1(

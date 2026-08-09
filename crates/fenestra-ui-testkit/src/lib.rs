@@ -14,6 +14,7 @@ mod generate;
 mod identity;
 mod model;
 mod observe;
+mod reducer;
 mod replay;
 mod resolve;
 mod semantic;

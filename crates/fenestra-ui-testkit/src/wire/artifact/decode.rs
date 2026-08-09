@@ -9,8 +9,8 @@ use super::boundary::{EnvelopeBoundariesV1, SectionBoundaryV1};
 use super::fingerprint::{FailureScopeV1, finish_failure_v1, parse_failure_parts_v1};
 use super::model::{
     ArtifactFixtureMetadataV1, ArtifactReductionV1, ArtifactReplayConfigV1, FailureArtifactV1,
-    ReductionCompletionV1,
 };
+use crate::reducer::ReductionCompletionV1;
 
 /// Decodes one complete bounded V1 failure artifact structurally.
 ///
