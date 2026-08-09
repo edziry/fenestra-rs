@@ -47,29 +47,39 @@ impl RuntimeState {
             fragments: 0,
             property_slots: 0,
         };
-        let mut pending = vec![root];
-        while let Some(template) = pending.pop() {
+        let mut pending = vec![(root, 1usize)];
+        while let Some((template, multiplicity)) = pending.pop() {
             footprint.nodes = footprint
                 .nodes
-                .checked_add(1)
+                .checked_add(multiplicity)
                 .ok_or(StateEditError::Capacity(CapacityKind::LiveNodes))?;
+            let property_slots = template
+                .component()
+                .properties()
+                .count()
+                .checked_mul(multiplicity)
+                .ok_or(StateEditError::Capacity(CapacityKind::LivePropertySlots))?;
             footprint.property_slots = footprint
                 .property_slots
-                .checked_add(template.component().properties().count())
+                .checked_add(property_slots)
                 .ok_or(StateEditError::Capacity(CapacityKind::LivePropertySlots))?;
             let children = template.children().collect::<Vec<_>>();
             for child in children.into_iter().rev() {
                 match child {
-                    ChildFactory::Static { template, .. } => pending.push(template),
+                    ChildFactory::Static { template, .. } => {
+                        pending.push((template, multiplicity));
+                    }
                     ChildFactory::Region { region, .. } => {
                         footprint.fragments = footprint
                             .fragments
-                            .checked_add(1)
+                            .checked_add(multiplicity)
                             .ok_or(StateEditError::Capacity(CapacityKind::LiveFragments))?;
-                        let repeat_body = region.repeat_body();
-                        let keys = region.initial_keys().count();
-                        for _ in 0..keys {
-                            pending.push(repeat_body);
+                        let key_count = region.initial_keys().count();
+                        if key_count != 0 {
+                            let repeated = multiplicity
+                                .checked_mul(key_count)
+                                .ok_or(StateEditError::Capacity(CapacityKind::LiveNodes))?;
+                            pending.push((region.repeat_body(), repeated));
                         }
                     }
                 }
