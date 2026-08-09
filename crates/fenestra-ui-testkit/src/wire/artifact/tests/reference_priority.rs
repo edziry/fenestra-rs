@@ -189,6 +189,21 @@ fn invalid_reference_precedes_invalid_fingerprint_and_trailing_data() {
     assert!(!error.to_string().contains(PRIVATE));
 }
 
+#[test]
+fn section_references_precede_the_fault_target() {
+    let input = replace_once(
+        &replace_once(
+            canonical_structural_artifact(),
+            ORIGINAL_FAILURE,
+            "failure|original|9|-|state-mismatch|fragment:root/r:1|keyed-order|keys:9,7,8|keys:7,8,9",
+        ),
+        "fault|omit-move|4",
+        "fault|omit-move|3",
+    );
+
+    assert_invalid_reference(&input, 28);
+}
+
 fn assert_invalid_reference(input: &[u8], line: u32) {
     assert_decode_error(input, ArtifactDecodeErrorKind::InvalidReference, Some(line));
 }
