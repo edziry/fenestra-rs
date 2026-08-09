@@ -132,6 +132,9 @@ fn equal_seed_fixture_and_config_generate_equal_cases() {
     let second = generate_case_v1(&fixture, seed, config).expect("case should regenerate");
 
     assert_eq!(seed.get(), 1_592_614_637);
+    assert_eq!(first.fixture_revision(), 1);
+    assert_eq!(first.config(), config);
+    assert_eq!(first.seed(), seed);
     assert_eq!(first, second);
 }
 
