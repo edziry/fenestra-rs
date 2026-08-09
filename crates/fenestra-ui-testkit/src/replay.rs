@@ -1,22 +1,19 @@
-use fenestra_ui_runtime::prototype::{RuntimeInitializationError, TransactionError, UiRuntime};
-
-use crate::case::{
-    GeneratedCaseV1, OperationIdV1, REGISTERED_FIXTURE_REVISION_V1, TransactionIdV1,
-};
-use crate::desired::DesiredStateV1;
+use crate::case::{GeneratedCaseV1, REGISTERED_FIXTURE_REVISION_V1};
 use crate::error::{HarnessError, HarnessErrorKind, HarnessLimitKind};
+use crate::failure::ReplayFailureV1;
+use crate::fingerprint::FailureFingerprintKindV1;
 use crate::fixture::RuntimeOracleFixtureV1;
-use crate::identity::{IdentityLedgerV1, IdentitySummaryV1};
-use crate::model::clean_rebuild_v1;
-use crate::observe::observe_snapshot_indexed_v1;
-use crate::resolve::ResolvedBaseV1;
-use crate::trace::{LogicalTraceV1, TraceComparisonV1, TraceEventV1, TraceOutcomeV1};
+use crate::identity::IdentitySummaryV1;
+use crate::trace::{LogicalTraceV1, TraceFaultV1};
 
 mod commit;
+mod fault;
+mod rejection;
+mod runner;
 #[cfg(test)]
 mod tests;
 
-use commit::{CommitShapeV1, verify_commit_shape};
+use runner::{ReplayRunV1, run_case_v1};
 
 /// Scalar, physical-identity-free result of one complete V1 replay.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,11 +25,6 @@ pub struct ReplayReportV1 {
     noop_count: u32,
     final_generation: u64,
     identity: IdentitySummaryV1,
-}
-
-struct ReplayRunV1 {
-    report: ReplayReportV1,
-    events: Vec<TraceEventV1>,
 }
 
 impl ReplayReportV1 {
@@ -104,7 +96,9 @@ pub fn replay_case_v1(
     fixture: &RuntimeOracleFixtureV1,
     case: &GeneratedCaseV1,
 ) -> Result<ReplayReportV1, HarnessError> {
-    run_case_v1(fixture, case).map(|run| run.report)
+    let run = run_case_v1(fixture, case, None)?;
+    require_success(&run)?;
+    Ok(run.report)
 }
 
 /// Replays one exact case and retains its bounded canonical logical trace.
@@ -112,151 +106,58 @@ pub fn replay_case_with_trace_v1(
     fixture: &RuntimeOracleFixtureV1,
     case: &GeneratedCaseV1,
 ) -> Result<LogicalTraceV1, HarnessError> {
-    let run = run_case_v1(fixture, case)?;
+    let run = run_case_v1(fixture, case, None)?;
+    require_success(&run)?;
+    build_trace(fixture, case, None, run)
+}
+
+/// Replays one exact case through a closed test-only candidate fault.
+pub fn replay_case_with_fault_v1(
+    fixture: &RuntimeOracleFixtureV1,
+    case: &GeneratedCaseV1,
+    fault: TraceFaultV1,
+) -> Result<LogicalTraceV1, HarnessError> {
+    let run = run_case_v1(fixture, case, Some(fault))?;
+    build_trace(fixture, case, Some(fault), run)
+}
+
+fn build_trace(
+    fixture: &RuntimeOracleFixtureV1,
+    case: &GeneratedCaseV1,
+    fault: Option<TraceFaultV1>,
+    run: ReplayRunV1,
+) -> Result<LogicalTraceV1, HarnessError> {
     LogicalTraceV1::build(
         case.clone(),
         fixture.replay_config(),
-        None,
+        fault,
         run.report.identity(),
         run.events,
+        run.failure,
         fixture.harness_limits().trace_bytes(),
     )
 }
 
-fn run_case_v1(
-    fixture: &RuntimeOracleFixtureV1,
-    case: &GeneratedCaseV1,
-) -> Result<ReplayRunV1, HarnessError> {
-    let (transaction_count, operation_count) = validate_case(fixture, case)?;
-    let limits = fixture.harness_limits();
-    let mut desired = DesiredStateV1::from_construction(fixture.construction(), limits)?;
-    let mut runtime = UiRuntime::new(
-        fixture.construction().clone(),
-        fixture.replay_config().runtime_capacity(),
+fn require_success(run: &ReplayRunV1) -> Result<(), HarnessError> {
+    match run.failure.as_ref() {
+        None => Ok(()),
+        Some(failure) => Err(failure_error(failure)),
+    }
+}
+
+fn failure_error(failure: &ReplayFailureV1) -> HarnessError {
+    let kind = match failure.fingerprint().kind() {
+        FailureFingerprintKindV1::CandidateRejected => {
+            HarnessErrorKind::UnexpectedCandidateRejection
+        }
+        FailureFingerprintKindV1::StateMismatch => HarnessErrorKind::StateMismatch,
+        FailureFingerprintKindV1::IdentityMismatch => HarnessErrorKind::IdentityMismatch,
+    };
+    let error = HarnessError::new(kind);
+    failure.operation().map_or_else(
+        || error.at_transaction(failure.transaction()),
+        |operation| error.at_operation(failure.transaction(), operation),
     )
-    .map_err(initialization_error)?;
-    let mut ledger = IdentityLedgerV1::new();
-
-    {
-        let initial_snapshot = runtime.committed();
-        let expected = clean_rebuild_v1(fixture.construction(), &desired, limits)?;
-        let observed =
-            observe_snapshot_indexed_v1(fixture.construction(), &initial_snapshot, limits)?;
-        if observed.normalized() != &expected {
-            return Err(state_error());
-        }
-        ledger.record_alias_free_snapshot()?;
-    }
-
-    let mut verified_step_count = 0_u32;
-    let mut publication_count = 0_u32;
-    let mut noop_count = 0_u32;
-    let mut events = Vec::with_capacity(case.transactions().len());
-    for transaction in case.transactions() {
-        let transaction_id = transaction.id();
-        let base_snapshot = runtime.committed();
-        let expected_before = clean_rebuild_v1(fixture.construction(), &desired, limits)
-            .map_err(|error| error.at_transaction(transaction_id))?;
-        let observed_before =
-            observe_snapshot_indexed_v1(fixture.construction(), &base_snapshot, limits)
-                .map_err(|error| error.at_transaction(transaction_id))?;
-        if observed_before.normalized() != &expected_before {
-            return Err(state_error().at_transaction(transaction_id));
-        }
-
-        let mut draft = desired.clone();
-        let mut candidate = runtime.begin_transaction();
-        let mut staged_ids = Vec::with_capacity(transaction.operations().len());
-        {
-            let resolved = ResolvedBaseV1::new(observed_before.identities(), &desired);
-            for operation in transaction.operations() {
-                let resolved_operation = resolved.resolve(transaction_id, operation, &draft)?;
-                draft
-                    .apply_operation(operation.operation(), limits)
-                    .map_err(|error| error.at_operation(transaction_id, operation.id()))?;
-                resolved_operation.stage(&mut candidate).map_err(|_| {
-                    HarnessError::new(HarnessErrorKind::UnexpectedCandidateRejection)
-                        .at_operation(transaction_id, operation.id())
-                })?;
-                staged_ids.push(operation.id());
-            }
-        }
-
-        let receipt = runtime
-            .commit(candidate)
-            .map_err(|error| commit_error(error, transaction_id, &staged_ids))?;
-        let after_snapshot = runtime.committed();
-        let commit_shape = CommitShapeV1::observe(&base_snapshot, &after_snapshot, &receipt);
-        let expected_after = clean_rebuild_v1(fixture.construction(), &draft, limits)
-            .map_err(|error| error.at_transaction(transaction_id))?;
-        let observed_after =
-            observe_snapshot_indexed_v1(fixture.construction(), &after_snapshot, limits)
-                .map_err(|error| error.at_transaction(transaction_id))?;
-        if observed_after.normalized() != &expected_after {
-            return Err(state_error().at_transaction(transaction_id));
-        }
-        ledger
-            .verify_transition(
-                observed_before.identities(),
-                &desired,
-                observed_after.identities(),
-                &draft,
-                &after_snapshot,
-            )
-            .map_err(|error| error.at_transaction(transaction_id))?;
-        let published = verify_commit_shape(commit_shape)
-            .map_err(|error| error.at_transaction(transaction_id))?;
-        let outcome = if published {
-            TraceOutcomeV1::Commit
-        } else {
-            TraceOutcomeV1::Noop
-        };
-        if published {
-            increment(&mut publication_count)?;
-        } else {
-            increment(&mut noop_count)?;
-        }
-        let operation_ids = transaction
-            .operations()
-            .iter()
-            .map(|operation| operation.id())
-            .collect();
-        let event = TraceEventV1::new(
-            verified_step_count,
-            transaction_id,
-            operation_ids,
-            commit_shape.before_generation(),
-            commit_shape.after_generation(),
-            outcome,
-            commit_shape.mutation_count(),
-            commit_shape.invalidation(),
-            TraceComparisonV1::Match,
-        )
-        .map_err(|error| error.at_transaction(transaction_id))?;
-        events.push(event);
-        increment(&mut verified_step_count)?;
-        desired = draft;
-
-        drop(observed_before);
-        drop(observed_after);
-        drop(base_snapshot);
-        drop(after_snapshot);
-        drop(receipt);
-    }
-
-    let final_generation = runtime.committed().generation().get();
-    Ok(ReplayRunV1 {
-        report: ReplayReportV1 {
-            transaction_count,
-            operation_count,
-            verified_step_count,
-            publication_count,
-            noop_count,
-            final_generation,
-            identity: ledger.summary(),
-        },
-        events,
-    })
 }
 
 fn validate_case(
@@ -294,38 +195,6 @@ fn validate_case(
     let transaction_count =
         u32::try_from(case.transactions().len()).map_err(|_| arithmetic_error())?;
     Ok((transaction_count, operation_count))
-}
-
-fn initialization_error(_: RuntimeInitializationError) -> HarnessError {
-    HarnessError::new(HarnessErrorKind::RuntimeInitialization)
-}
-
-fn commit_error(
-    error: TransactionError,
-    transaction: TransactionIdV1,
-    staged: &[OperationIdV1],
-) -> HarnessError {
-    let mapped = HarnessError::new(HarnessErrorKind::UnexpectedCandidateRejection);
-    match error.operation_index() {
-        None => mapped.at_transaction(transaction),
-        Some(index) => staged.get(index).copied().map_or_else(
-            || trace_error().at_transaction(transaction),
-            |operation| mapped.at_operation(transaction, operation),
-        ),
-    }
-}
-
-fn increment(value: &mut u32) -> Result<(), HarnessError> {
-    *value = value.checked_add(1).ok_or_else(arithmetic_error)?;
-    Ok(())
-}
-
-fn state_error() -> HarnessError {
-    HarnessError::new(HarnessErrorKind::StateMismatch)
-}
-
-fn trace_error() -> HarnessError {
-    HarnessError::new(HarnessErrorKind::TraceMismatch)
 }
 
 fn arithmetic_error() -> HarnessError {

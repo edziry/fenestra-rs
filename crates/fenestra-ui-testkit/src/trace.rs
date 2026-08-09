@@ -4,6 +4,7 @@ use fenestra_ui_ir::prototype::InvalidationSet;
 
 use crate::case::{GeneratedCaseV1, GeneratorConfigV1, OperationIdV1, SeedV1, TransactionIdV1};
 use crate::error::HarnessError;
+use crate::failure::ReplayFailureV1;
 use crate::fixture::ReplayConfigV1;
 use crate::identity::IdentitySummaryV1;
 use crate::replay::ReplayReportV1;
@@ -14,7 +15,7 @@ const TRANSIENT_TRACE_BYTES_V1: usize = 262_144;
 mod tests;
 mod validate;
 
-use validate::{derive_report_v1, encode_events_v1, termination_v1};
+use validate::{derive_report_v1, encode_events_v1, termination_v1, validate_failure_v1};
 
 /// Closed candidate rejection taxonomy retained by logical trace V1.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -286,6 +287,7 @@ pub struct LogicalTraceV1 {
     case: GeneratedCaseV1,
     replay_config: ReplayConfigV1,
     fault: Option<TraceFaultV1>,
+    failure: Option<ReplayFailureV1>,
     report: ReplayReportV1,
     events: Vec<TraceEventV1>,
     canonical_bytes: Vec<u8>,
@@ -299,14 +301,17 @@ impl LogicalTraceV1 {
         fault: Option<TraceFaultV1>,
         identity: IdentitySummaryV1,
         events: Vec<TraceEventV1>,
+        failure: Option<ReplayFailureV1>,
         max_bytes: usize,
     ) -> Result<Self, HarnessError> {
         let report = derive_report_v1(&case, identity, &events)?;
+        validate_failure_v1(&events, failure.as_ref())?;
         let canonical_bytes = encode_events_v1(&events, max_bytes.min(TRANSIENT_TRACE_BYTES_V1))?;
         Ok(Self {
             case,
             replay_config,
             fault,
+            failure,
             report,
             events,
             canonical_bytes,
@@ -329,6 +334,12 @@ impl LogicalTraceV1 {
     #[must_use]
     pub const fn provenance(&self) -> TraceProvenanceV1 {
         TraceProvenanceV1::from_trace(&self.case, self.replay_config, self.fault)
+    }
+
+    /// Returns the first semantic candidate failure for a terminal trace.
+    #[must_use]
+    pub const fn failure(&self) -> Option<&ReplayFailureV1> {
+        self.failure.as_ref()
     }
 
     /// Returns structural termination derived from the validated final event.

@@ -14,6 +14,38 @@ pub(super) struct CommitShapeV1 {
     invalidation: InvalidationSet,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct RejectionShapeV1 {
+    same_state: bool,
+    before_generation: u64,
+    after_generation: u64,
+}
+
+impl RejectionShapeV1 {
+    pub(crate) const fn new(
+        same_state: bool,
+        before_generation: u64,
+        after_generation: u64,
+    ) -> Self {
+        Self {
+            same_state,
+            before_generation,
+            after_generation,
+        }
+    }
+
+    pub(super) fn observe(
+        before: &CommittedRuntimeSnapshot,
+        after: &CommittedRuntimeSnapshot,
+    ) -> Self {
+        Self::new(
+            before.shares_state_with(after),
+            before.generation().get(),
+            after.generation().get(),
+        )
+    }
+}
+
 impl CommitShapeV1 {
     #[allow(clippy::too_many_arguments)]
     pub(crate) const fn new(
@@ -95,6 +127,13 @@ pub(super) fn verify_commit_shape(shape: CommitShapeV1) -> Result<bool, HarnessE
         return Err(trace_error());
     }
     Ok(true)
+}
+
+pub(super) fn verify_rejection_shape(shape: RejectionShapeV1) -> Result<(), HarnessError> {
+    if !shape.same_state || shape.before_generation != shape.after_generation {
+        return Err(trace_error());
+    }
+    Ok(())
 }
 
 fn trace_error() -> HarnessError {

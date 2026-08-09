@@ -5,6 +5,10 @@ use fenestra_ui_ir::prototype::{InvalidationClass, InvalidationSet};
 use super::{TraceComparisonV1, TraceEventV1, TraceOutcomeV1, TraceTerminationV1};
 use crate::case::GeneratedCaseV1;
 use crate::error::{HarnessError, HarnessErrorKind, HarnessLimitKind};
+use crate::failure::ReplayFailureV1;
+use crate::fingerprint::{
+    FailureFingerprintKindV1, FingerprintFieldV1, FingerprintLocationV1, FingerprintSummaryV1,
+};
 use crate::identity::IdentitySummaryV1;
 use crate::replay::ReplayReportV1;
 
@@ -69,6 +73,53 @@ pub(super) fn derive_report_v1(
         terminal.after_generation(),
         identity,
     ))
+}
+
+pub(super) fn validate_failure_v1(
+    events: &[TraceEventV1],
+    failure: Option<&ReplayFailureV1>,
+) -> Result<(), HarnessError> {
+    let terminal = events.last().ok_or_else(trace_error)?;
+    match termination_v1(events) {
+        TraceTerminationV1::Success => {
+            if failure.is_some() {
+                return Err(trace_error());
+            }
+        }
+        TraceTerminationV1::Rejected(rejection) => {
+            let failure = failure.ok_or_else(trace_error)?;
+            if failure.transaction() != terminal.transaction()
+                || failure
+                    .operation()
+                    .is_some_and(|operation| !terminal.operations().contains(&operation))
+            {
+                return Err(trace_error());
+            }
+            let fingerprint = failure.fingerprint();
+            if fingerprint.kind() != FailureFingerprintKindV1::CandidateRejected
+                || fingerprint.location() != &FingerprintLocationV1::Global
+                || fingerprint.field() != FingerprintFieldV1::CandidateOutcome
+                || fingerprint.expected() != &FingerprintSummaryV1::CandidateAccepted
+                || fingerprint.observed() != &FingerprintSummaryV1::CandidateRejected(rejection)
+            {
+                return Err(trace_error());
+            }
+        }
+        TraceTerminationV1::Mismatch => {
+            let failure = failure.ok_or_else(trace_error)?;
+            if failure.transaction() != terminal.transaction() || failure.operation().is_some() {
+                return Err(trace_error());
+            }
+            if !matches!(
+                failure.fingerprint().kind(),
+                FailureFingerprintKindV1::StateMismatch
+                    | FailureFingerprintKindV1::IdentityMismatch
+            ) {
+                return Err(trace_error());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_reference(

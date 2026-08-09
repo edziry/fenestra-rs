@@ -61,12 +61,14 @@ fn terminal_rejection_and_mismatch_derive_coherent_reports() {
     let (case, replay_config, fault, identity, events, max_bytes) = directed_parts();
     let mut rejected_events = events.clone();
     rejected_events[7] = rejection_event(TraceComparisonV1::Mismatch, 6, 0, InvalidationSet::NONE);
+    let rejected_failure = terminal::matching_failure(&rejected_events);
     let rejected = LogicalTraceV1::build(
         case.clone(),
         replay_config,
         fault,
         identity,
         rejected_events,
+        rejected_failure,
         max_bytes,
     )
     .expect("coherent terminal rejection should build");
@@ -90,12 +92,14 @@ fn terminal_rejection_and_mismatch_derive_coherent_reports() {
 
     let mut mismatched_events = events;
     mismatched_events[7] = with_comparison(&mismatched_events[7], TraceComparisonV1::Mismatch);
+    let mismatched_failure = terminal::matching_failure(&mismatched_events);
     let mismatched = LogicalTraceV1::build(
         case,
         replay_config,
         fault,
         identity,
         mismatched_events,
+        mismatched_failure,
         max_bytes,
     )
     .expect("coherent terminal mismatch should build");
@@ -161,7 +165,7 @@ fn logical_trace_rejects_invalid_shapes_and_nonterminal_completion() {
         max_bytes,
     );
 
-    let too_small = LogicalTraceV1::build(case, replay_config, fault, identity, events, 1)
+    let too_small = LogicalTraceV1::build(case, replay_config, fault, identity, events, None, 1)
         .expect_err("trace bytes should remain bounded");
     assert_eq!(
         too_small.kind(),
@@ -370,12 +374,14 @@ fn assert_trace_mismatch(
     events: Vec<TraceEventV1>,
     max_bytes: usize,
 ) {
+    let failure = terminal::matching_failure(&events);
     let error = LogicalTraceV1::build(
         case.clone(),
         replay_config,
         fault,
         identity,
         events,
+        failure,
         max_bytes,
     )
     .expect_err("invalid trace should fail");

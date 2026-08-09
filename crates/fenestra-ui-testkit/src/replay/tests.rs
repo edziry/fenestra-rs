@@ -10,7 +10,8 @@ use crate::observe::observe_snapshot_indexed_v1;
 use crate::resolve::ResolvedBaseV1;
 use crate::semantic::NodePathV1;
 
-use super::{CommitShapeV1, replay_case_v1, verify_commit_shape};
+use super::commit::{CommitShapeV1, RejectionShapeV1, verify_commit_shape, verify_rejection_shape};
+use super::replay_case_v1;
 
 #[test]
 fn harness_limits_precede_empty_transaction_semantics() {
@@ -160,6 +161,21 @@ fn commit_shape_rejects_incoherent_publication_observations() {
         assert_eq!(error.kind(), HarnessErrorKind::TraceMismatch);
         assert_eq!(error.transaction(), None);
         assert_eq!(error.operation(), None);
+    }
+}
+
+#[test]
+fn rejected_candidate_must_preserve_the_exact_committed_state() {
+    verify_rejection_shape(RejectionShapeV1::new(true, 4, 4))
+        .expect("an unchanged committed state is a coherent rejection");
+
+    for shape in [
+        RejectionShapeV1::new(false, 4, 4),
+        RejectionShapeV1::new(true, 4, 5),
+    ] {
+        let error = verify_rejection_shape(shape)
+            .expect_err("a rejected candidate must not publish any state");
+        assert_eq!(error.kind(), HarnessErrorKind::TraceMismatch);
     }
 }
 

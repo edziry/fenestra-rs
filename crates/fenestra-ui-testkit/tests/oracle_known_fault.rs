@@ -1,8 +1,9 @@
 use fenestra_ui_testkit::prototype::{
     FailureFingerprintKindV1, FailureFingerprintV1, FingerprintFieldV1, FingerprintLocationV1,
-    FingerprintSummaryV1, FragmentPathV1, GeneratorConfigV1, NodePathV1, OperationIdV1,
-    ReplayFailureV1, RuntimeOracleFixtureV1, SeedV1, TraceFaultV1, TraceTerminationV1,
-    TransactionIdV1, generate_case_v1, replay_case_with_fault_v1, replay_case_with_trace_v1,
+    FingerprintSummaryV1, FragmentPathV1, GeneratorConfigV1, HarnessErrorKind, NodePathV1,
+    OperationIdV1, ReplayFailureV1, RuntimeOracleFixtureV1, SeedV1, TraceFaultV1,
+    TraceTerminationV1, TransactionIdV1, generate_case_v1, replay_case_with_fault_v1,
+    replay_case_with_trace_v1,
 };
 
 #[test]
@@ -70,4 +71,35 @@ fn omit_move_fault_reports_first_semantic_fragment_mismatch() {
         fingerprint.observed(),
         &FingerprintSummaryV1::Keys(vec![7, 8, 9])
     );
+}
+
+#[test]
+fn omit_move_fault_rejects_missing_or_non_move_targets() {
+    let fixture = RuntimeOracleFixtureV1::build().expect("fixture should validate");
+    let case = generate_case_v1(&fixture, SeedV1::new(0), GeneratorConfigV1::new(8, 2, 8))
+        .expect("directed case should generate");
+
+    let non_move = replay_case_with_fault_v1(
+        &fixture,
+        &case,
+        TraceFaultV1::OmitMove {
+            target: OperationIdV1::new(0),
+        },
+    )
+    .expect_err("a set operation is not a valid omit-move target");
+    assert_eq!(non_move.kind(), HarnessErrorKind::InvalidOperation);
+    assert_eq!(non_move.transaction(), Some(TransactionIdV1::new(0)));
+    assert_eq!(non_move.operation(), Some(OperationIdV1::new(0)));
+
+    let missing = replay_case_with_fault_v1(
+        &fixture,
+        &case,
+        TraceFaultV1::OmitMove {
+            target: OperationIdV1::new(u32::MAX),
+        },
+    )
+    .expect_err("an absent operation is not a valid omit-move target");
+    assert_eq!(missing.kind(), HarnessErrorKind::InvalidOperation);
+    assert_eq!(missing.transaction(), None);
+    assert_eq!(missing.operation(), None);
 }
