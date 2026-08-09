@@ -67,9 +67,7 @@ pub fn verify_failure_artifact_v1(
 
     verify_fingerprint_v1(artifact)?;
     verify_trace_v1(&minimized_trace, artifact.events())?;
-    replay_case_v1(&fixture, artifact.minimized_case()).map_err(|error| {
-        from_harness(ArtifactVerificationErrorKind::FaultFreeReplayFailed, error)
-    })?;
+    verify_fault_free_replay_v1(&fixture, artifact.minimized_case())?;
     verify_reduction_v1(&fixture, artifact)
 }
 
@@ -150,6 +148,15 @@ fn verify_trace_v1(
         .get(first)
         .or_else(|| replayed.events().get(first))
         .map_or(error, |event| error.at_transaction(event.transaction())))
+}
+
+fn verify_fault_free_replay_v1(
+    fixture: &RuntimeOracleFixtureV1,
+    case: &crate::case::GeneratedCaseV1,
+) -> Result<(), ArtifactVerificationError> {
+    replay_case_v1(fixture, case)
+        .map(|_| ())
+        .map_err(|error| from_harness(ArtifactVerificationErrorKind::FaultFreeReplayFailed, error))
 }
 
 fn verify_reduction_v1(
