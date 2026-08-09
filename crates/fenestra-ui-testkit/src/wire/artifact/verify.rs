@@ -1,6 +1,9 @@
 mod path;
 mod semantic;
 
+#[cfg(test)]
+mod tests;
+
 use fenestra_ui_ir::prototype::{SUPPORTED_CONSTRUCTION_FORMAT, SUPPORTED_SCHEMA_FORMAT};
 
 use self::path::validate_artifact_paths_v1;
