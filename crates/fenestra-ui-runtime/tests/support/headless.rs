@@ -55,24 +55,32 @@ pub fn empty_style() -> ValidatedStyleProgram {
 }
 
 pub fn exact_style() -> ValidatedStyleProgram {
+    exact_style_with(Vec::new())
+}
+
+pub fn exact_style_with(
+    additional: Vec<(TemplateNodeId, PropertyId, PropertyValue)>,
+) -> ValidatedStyleProgram {
     let synthetic = SourceSpan::synthetic();
-    validate_style_program(
-        vec![
-            StyleAssignment::new(
-                CONTROL,
-                COLOR,
-                PropertyValue::Rgba8(CONTROL_STYLE_COLOR),
-                synthetic,
-            ),
-            StyleAssignment::new(
-                ITEM,
-                COLOR,
-                PropertyValue::Rgba8(ITEM_STYLE_COLOR),
-                synthetic,
-            ),
-        ],
-        2,
-    )
+    let mut assignments = vec![
+        StyleAssignment::new(
+            CONTROL,
+            COLOR,
+            PropertyValue::Rgba8(CONTROL_STYLE_COLOR),
+            synthetic,
+        ),
+        StyleAssignment::new(
+            ITEM,
+            COLOR,
+            PropertyValue::Rgba8(ITEM_STYLE_COLOR),
+            synthetic,
+        ),
+    ];
+    assignments.extend(additional.into_iter().map(|(template, property, value)| {
+        StyleAssignment::new(template, property, value, synthetic)
+    }));
+    let assignment_limit = assignments.len();
+    validate_style_program(assignments, assignment_limit)
 }
 
 fn validate_style_program(

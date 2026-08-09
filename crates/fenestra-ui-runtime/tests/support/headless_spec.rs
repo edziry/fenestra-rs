@@ -101,6 +101,12 @@ impl HeadlessSpecBuilder {
     }
 
     #[must_use]
+    pub const fn with_capacity(mut self, capacity: HeadlessProjectionCapacity) -> Self {
+        self.capacity = capacity;
+        self
+    }
+
+    #[must_use]
     pub const fn build(self) -> HeadlessProjectionSpec {
         HeadlessProjectionSpec::new(
             self.width,

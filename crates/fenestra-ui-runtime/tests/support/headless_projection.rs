@@ -1,7 +1,9 @@
 #![allow(dead_code)]
 
+use fenestra_ui_ir::prototype::ValidatedStyleProgram;
 use fenestra_ui_runtime::prototype::{
-    CommittedRuntimeSnapshot, FragmentId, HeadlessRect, HeadlessSurface, NodeId, UiRuntime,
+    CommittedRuntimeSnapshot, FragmentId, HeadlessProjectionCapacity, HeadlessRect,
+    HeadlessSurface, NodeId, RuntimeInitializationError, UiRuntime,
 };
 
 use crate::support::headless::{FIRST_KEY, ITEMS, SECOND_KEY, exact_style, runtime_capacity};
@@ -9,6 +11,8 @@ use crate::support::headless_spec::HeadlessSpecBuilder;
 
 pub const ROOT_COLOR: [u8; 4] = [1, 1, 1, 255];
 pub const CONTAINER_COLOR: [u8; 4] = [2, 2, 2, 255];
+pub const BASELINE_PROJECTION_CAPACITY: HeadlessProjectionCapacity =
+    HeadlessProjectionCapacity::new(5, 5, 1, 3, 5);
 
 #[derive(Clone, Copy)]
 pub struct ProjectionNodes {
@@ -28,6 +32,19 @@ pub fn runtime(surface: HeadlessSurface) -> UiRuntime {
         runtime_capacity(),
     )
     .expect("headless projection fixture should initialize")
+}
+
+pub fn try_runtime(
+    style: ValidatedStyleProgram,
+    surface: HeadlessSurface,
+    capacity: HeadlessProjectionCapacity,
+) -> Result<UiRuntime, RuntimeInitializationError> {
+    UiRuntime::new_headless(
+        style,
+        HeadlessSpecBuilder::new().with_capacity(capacity).build(),
+        surface,
+        runtime_capacity(),
+    )
 }
 
 pub fn nodes(committed: &CommittedRuntimeSnapshot) -> ProjectionNodes {
