@@ -62,6 +62,41 @@ impl RuntimeState {
         self.generation = RuntimeGeneration(value);
     }
 
+    #[cfg(test)]
+    pub(crate) fn corrupt_properties_for_test(&mut self) {
+        let root = self.tree.root().expect("test corruption requires a root");
+        self.tree
+            .value_mut_for_transaction(root)
+            .expect("test corruption requires a live root")
+            .properties
+            .clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn corrupt_tree_for_test(&mut self) {
+        let root = self.tree.root().expect("test corruption requires a root");
+        self.tree.clear_children_for_test(root);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn corrupt_fragment_for_test(&mut self) {
+        let root = self.tree.root().expect("test corruption requires a root");
+        let fragment = self
+            .tree
+            .value(root)
+            .expect("test corruption requires a live root")
+            .child_groups
+            .iter()
+            .find_map(|group| match group {
+                ChildGroup::Region(fragment) => Some(*fragment),
+                ChildGroup::Static(_) => None,
+            })
+            .expect("test corruption requires a fragment");
+        self.fragments
+            .remove(fragment)
+            .expect("test corruption requires a live fragment");
+    }
+
     pub(crate) fn fork_for_transaction(&self) -> Self {
         Self {
             generation: self.generation,

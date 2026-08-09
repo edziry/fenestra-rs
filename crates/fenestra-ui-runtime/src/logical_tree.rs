@@ -240,6 +240,14 @@ impl<T> LogicalTree<T> {
         self.get_node_mut(node).map(|stored| &mut stored.value)
     }
 
+    #[cfg(test)]
+    pub(crate) fn clear_children_for_test(&mut self, node: NodeId) {
+        self.get_node_mut(node)
+            .expect("test corruption requires a live node")
+            .children
+            .clear();
+    }
+
     pub(crate) fn fork_for_transaction(&self) -> Self
     where
         T: Clone,

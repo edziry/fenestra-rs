@@ -1,6 +1,7 @@
 mod apply;
 mod capacity;
 mod change;
+mod commit_control;
 mod edit;
 mod error;
 mod expand;

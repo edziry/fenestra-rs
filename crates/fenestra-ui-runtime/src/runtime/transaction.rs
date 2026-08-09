@@ -8,6 +8,9 @@ use fenestra_ui_ir::prototype::{
 use crate::logical_tree::NodeId;
 
 use super::capacity::RuntimeCapacity;
+#[cfg(test)]
+pub(super) use super::commit_control::CommitTestHook;
+use super::commit_control::{CommitCheckpoint, CommitControl};
 use super::error::{
     CapacityKind, RuntimeInitializationError, TransactionError, TransactionErrorKind,
 };
@@ -42,77 +45,6 @@ pub(super) enum Operation {
         fragment: FragmentId,
         key: u64,
     },
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum CommitCheckpoint {
-    AfterDraft,
-    AfterApply,
-    BeforeValidation,
-    AfterValidation,
-    AfterPreparation,
-}
-
-#[derive(Clone, Copy)]
-struct CommitControl {
-    panic_at: Option<CommitCheckpoint>,
-    corrupt_before_validation: bool,
-}
-
-impl CommitControl {
-    const NONE: Self = Self {
-        panic_at: None,
-        corrupt_before_validation: false,
-    };
-
-    fn panic_if(self, checkpoint: CommitCheckpoint) {
-        if self.panic_at == Some(checkpoint) {
-            panic!("injected commit panic");
-        }
-    }
-
-    fn before_validation(self, state: &mut RuntimeState) {
-        if self.corrupt_before_validation {
-            let root = state
-                .tree
-                .root()
-                .expect("test corruption requires a runtime root");
-            state
-                .tree
-                .value_mut_for_transaction(root)
-                .expect("test corruption requires a live root")
-                .properties
-                .clear();
-        }
-        self.panic_if(CommitCheckpoint::BeforeValidation);
-    }
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy)]
-pub(super) enum CommitTestHook {
-    PanicAfterDraft,
-    PanicAfterApply,
-    PanicAfterValidation,
-    PanicAfterPreparation,
-    CorruptBeforeValidation,
-}
-
-#[cfg(test)]
-impl CommitTestHook {
-    fn control(self) -> CommitControl {
-        let (panic_at, corrupt_before_validation) = match self {
-            Self::PanicAfterDraft => (Some(CommitCheckpoint::AfterDraft), false),
-            Self::PanicAfterApply => (Some(CommitCheckpoint::AfterApply), false),
-            Self::PanicAfterValidation => (Some(CommitCheckpoint::AfterValidation), false),
-            Self::PanicAfterPreparation => (Some(CommitCheckpoint::AfterPreparation), false),
-            Self::CorruptBeforeValidation => (None, true),
-        };
-        CommitControl {
-            panic_at,
-            corrupt_before_validation,
-        }
-    }
 }
 
 /// Detached bounded mutation plan targeting one exact committed state.
@@ -267,14 +199,14 @@ impl UiRuntime {
         }
 
         let mut draft = transaction.base.fork_for_transaction();
-        control.panic_if(CommitCheckpoint::AfterDraft);
+        control.panic_if(CommitCheckpoint::Draft);
         let mut records = self.apply_operations(&mut draft, transaction.operations)?;
-        control.panic_if(CommitCheckpoint::AfterApply);
+        control.panic_if(CommitCheckpoint::Apply);
         control.before_validation(&mut draft);
         draft
             .validate(&self.construction, self.capacity)
             .map_err(|()| TransactionError::new(TransactionErrorKind::InvariantViolation, None))?;
-        control.panic_if(CommitCheckpoint::AfterValidation);
+        control.panic_if(CommitCheckpoint::Validation);
         records.retain(MutationRecord::is_effective);
         let invalidation = records.iter().fold(InvalidationSet::NONE, |set, record| {
             set.union(record.invalidation())
@@ -307,7 +239,7 @@ impl UiRuntime {
         draft.generation = generation;
         let prepared = Arc::new(draft);
         self.retired.reserve(1);
-        control.panic_if(CommitCheckpoint::AfterPreparation);
+        control.panic_if(CommitCheckpoint::Preparation);
 
         let previous = std::mem::replace(&mut self.state, prepared);
         self.retired.push(Arc::downgrade(&previous));
