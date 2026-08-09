@@ -24,10 +24,11 @@ pub use mutation::{
     MutationRecordView, PropertyChangeView,
 };
 pub use scheduler::{
-    CallbackFinish, CallbackScope, CompletionWatermark, FrameId, FrameWork, NestedCallbackScope,
-    QueueCapacity, QueueStats, RendererEpoch, ScheduledCommit, SchedulerAction, SchedulerCapacity,
-    SchedulerError, SchedulerErrorKind, SchedulerInput, SchedulerInputResult, SchedulerLane,
-    SchedulerState, SchedulerStats, SchedulerTick, SubmissionId, UiScheduler, VisualCancelResult,
+    CallbackFinish, CallbackScope, CompletionWatermark, ControlAdmission, ControlSequence, FrameId,
+    FrameWork, NestedCallbackScope, QueueCapacity, QueueStats, RendererEpoch, ScheduledCommit,
+    SchedulerAction, SchedulerCapacity, SchedulerError, SchedulerErrorKind, SchedulerInput,
+    SchedulerInputResult, SchedulerLane, SchedulerState, SchedulerStats, SchedulerTick,
+    SubmissionId, UiScheduler, VisualCancelResult,
 };
 pub use state::RuntimeGeneration;
 pub use transaction::{CommitReceipt, UiRuntime, UiTransaction};

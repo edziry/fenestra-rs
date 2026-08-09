@@ -167,10 +167,6 @@ pub(super) struct DeferredTransaction {
     pub(super) accepted_tick: SchedulerTick,
 }
 
-pub(super) struct ShutdownLatch {
-    pub(super) accepted_tick: SchedulerTick,
-}
-
 impl UiScheduler {
     /// Begins one outer callback against the exact current allocation.
     pub fn begin_callback(
@@ -179,6 +175,7 @@ impl UiScheduler {
     ) -> Result<CallbackScope<'_>, SchedulerError> {
         self.begin_regular_turn(tick)?;
         if self.state != SchedulerState::Running
+            || self.controls_pending()
             || self.deferred.is_some()
             || self.offer_is_pending()
         {
@@ -187,6 +184,7 @@ impl UiScheduler {
                 None,
             ));
         }
+        self.ensure_callback_shutdown_admissible()?;
         let committed = self.runtime.committed();
         let transaction = self.runtime.begin_transaction();
         Ok(CallbackScope {
@@ -196,15 +194,6 @@ impl UiScheduler {
             accepted_tick: tick,
             shutdown_requested: false,
         })
-    }
-
-    pub(super) fn latch_shutdown(&mut self, tick: SchedulerTick) {
-        if self.shutdown.is_none() {
-            self.shutdown = Some(ShutdownLatch {
-                accepted_tick: tick,
-            });
-            self.state = SchedulerState::ShutdownQueued;
-        }
     }
 }
 

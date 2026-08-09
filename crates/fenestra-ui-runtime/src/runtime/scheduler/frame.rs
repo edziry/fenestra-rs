@@ -4,6 +4,7 @@ use fenestra_ui_ir::prototype::InvalidationSet;
 
 use super::super::state::RuntimeGeneration;
 use super::super::view::CommittedRuntimeSnapshot;
+use super::control::ControlAdmission;
 use super::types::{SchedulerTick, VISUAL_ENVELOPE_BYTES};
 
 /// Opaque identity of one renderer offer.
@@ -185,6 +186,10 @@ pub enum SchedulerInput {
     RejectFrame(FrameId),
     /// The renderer completed an ordered prefix of accepted submissions.
     Complete(CompletionWatermark),
+    /// The renderer reported terminal loss for its current epoch.
+    RendererLost(RendererEpoch),
+    /// The platform requested one idempotent renderer shutdown.
+    RequestShutdown,
 }
 
 /// Typed result of one accepted scheduler input.
@@ -196,13 +201,8 @@ pub enum SchedulerInputResult {
     FrameAccepted(SubmissionId),
     /// The outstanding offer returned to the replaceable visual lane.
     FrameRejected(FrameId),
-    /// A completion watermark released an accepted submission prefix.
-    CompletionAdvanced {
-        /// Number of scheduler-owned submissions released by the watermark.
-        released: usize,
-    },
-    /// The completion watermark exactly repeated the last observation.
-    CompletionUnchanged,
+    /// One non-droppable control was accepted or recognized idempotently.
+    Control(ControlAdmission),
 }
 
 #[derive(Clone)]

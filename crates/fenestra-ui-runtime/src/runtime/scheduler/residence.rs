@@ -34,9 +34,9 @@ impl UiScheduler {
             Some(work) => residence_crossed(tick, work.accepted_tick, self.capacity.deferred())?,
             None => false,
         };
-        let controls_crossed = match self.shutdown.as_ref() {
-            Some(control) => {
-                residence_crossed(tick, control.accepted_tick, self.capacity.controls())?
+        let controls_crossed = match self.controls.earliest_tick() {
+            Some(accepted_tick) => {
+                residence_crossed(tick, accepted_tick, self.capacity.controls())?
             }
             None => false,
         };

@@ -1,4 +1,5 @@
 mod callback;
+mod control;
 mod frame;
 mod residence;
 mod stats;
@@ -12,15 +13,17 @@ use fenestra_ui_ir::prototype::InvalidationSet;
 use super::transaction::{UiRuntime, UiTransaction};
 use super::view::CommittedRuntimeSnapshot;
 
+use callback::DeferredTransaction;
 pub use callback::{CallbackFinish, CallbackScope, NestedCallbackScope};
-use callback::{DeferredTransaction, ShutdownLatch};
+use control::{CONTROL_ENVELOPE_BYTES, ControlQueue};
+pub use control::{ControlAdmission, ControlSequence};
 pub use frame::{
     CompletionWatermark, FrameId, FrameWork, RendererEpoch, SchedulerInput, SchedulerInputResult,
     SubmissionId,
 };
 use frame::{SubmittedFrame, VisualState, VisualWork};
 pub use stats::{QueueStats, SchedulerStats};
-use types::{CONTROL_ENVELOPE_BYTES, VISUAL_ENVELOPE_BYTES};
+use types::VISUAL_ENVELOPE_BYTES;
 pub use types::{
     QueueCapacity, ScheduledCommit, SchedulerAction, SchedulerCapacity, SchedulerError,
     SchedulerErrorKind, SchedulerLane, SchedulerState, SchedulerTick, VisualCancelResult,
@@ -31,7 +34,7 @@ pub struct UiScheduler {
     runtime: UiRuntime,
     capacity: SchedulerCapacity,
     deferred: Option<DeferredTransaction>,
-    shutdown: Option<ShutdownLatch>,
+    controls: ControlQueue,
     visual: Option<VisualState>,
     in_flight: VecDeque<SubmittedFrame>,
     in_flight_bytes: usize,
@@ -53,7 +56,7 @@ impl UiScheduler {
             runtime,
             capacity,
             deferred: None,
-            shutdown: None,
+            controls: ControlQueue::new(),
             visual: None,
             in_flight: VecDeque::new(),
             in_flight_bytes: 0,
@@ -100,6 +103,7 @@ impl UiScheduler {
     ) -> Result<ScheduledCommit, SchedulerError> {
         self.begin_regular_turn(tick)?;
         if self.state != SchedulerState::Running
+            || self.controls_pending()
             || self.deferred.is_some()
             || self.offer_is_pending()
         {
@@ -142,12 +146,20 @@ impl UiScheduler {
         &mut self,
         tick: SchedulerTick,
     ) -> Result<Option<SchedulerAction>, SchedulerError> {
-        self.begin_regular_turn(tick)?;
+        self.observe_tick(tick)?;
+        let pressure_was_latched = self.terminal_pressure.is_some();
+        let pressure = self.observe_residence(tick)?;
+        if pressure.is_some() && !pressure_was_latched {
+            return Err(self.residence_error());
+        }
+        if self.controls_pending() {
+            return self.process_next_control();
+        }
+        if pressure.is_some() {
+            return Err(self.residence_error());
+        }
         if self.state != SchedulerState::Running {
-            return Err(SchedulerError::new(
-                SchedulerErrorKind::ControlPending,
-                None,
-            ));
+            return Ok(None);
         }
         if let Some(deferred) = self.deferred.take() {
             self.commit_ready(deferred.transaction, tick)?;
@@ -181,20 +193,28 @@ impl UiScheduler {
     ) -> Result<SchedulerInputResult, SchedulerError> {
         self.observe_tick(tick)?;
         let pressure = self.observe_residence(tick)?;
-        if pressure.is_some() && !matches!(input, SchedulerInput::Complete(_)) {
-            return Err(self.residence_error());
-        }
-        if self.state != SchedulerState::Running && !matches!(input, SchedulerInput::Complete(_)) {
-            return Err(SchedulerError::new(
-                SchedulerErrorKind::ControlPending,
-                None,
-            ));
-        }
         match input {
-            SchedulerInput::FrameReady => self.frame_ready(),
-            SchedulerInput::AcceptFrame(frame) => self.accept_frame(frame, tick),
-            SchedulerInput::RejectFrame(frame) => self.reject_frame(frame),
-            SchedulerInput::Complete(watermark) => self.complete(watermark),
+            SchedulerInput::Complete(watermark) => self
+                .admit_completion_control(watermark, tick)
+                .map(SchedulerInputResult::Control),
+            SchedulerInput::RendererLost(epoch) => self
+                .admit_renderer_loss_control(epoch, tick)
+                .map(SchedulerInputResult::Control),
+            SchedulerInput::RequestShutdown => self
+                .admit_shutdown_control(tick)
+                .map(SchedulerInputResult::Control),
+            SchedulerInput::FrameReady => {
+                self.ensure_visual_input_allowed(pressure)?;
+                self.frame_ready()
+            }
+            SchedulerInput::AcceptFrame(frame) => {
+                self.ensure_visual_input_allowed(pressure)?;
+                self.accept_frame(frame, tick)
+            }
+            SchedulerInput::RejectFrame(frame) => {
+                self.ensure_visual_input_allowed(pressure)?;
+                self.reject_frame(frame)
+            }
         }
     }
 
@@ -225,16 +245,7 @@ impl UiScheduler {
                     work.accounted_bytes,
                 )
             });
-        let controls = self
-            .shutdown
-            .as_ref()
-            .map_or_else(QueueStats::empty, |control| {
-                QueueStats::occupied_bytes(
-                    control.accepted_tick,
-                    control.accepted_tick,
-                    CONTROL_ENVELOPE_BYTES,
-                )
-            });
+        let controls = self.controls.stats();
         let visual = self
             .visual
             .as_ref()
@@ -282,6 +293,22 @@ impl UiScheduler {
 
     pub(super) fn offer_is_pending(&self) -> bool {
         matches!(self.visual, Some(VisualState::OfferAwaitingDisposition(_)))
+    }
+
+    fn ensure_visual_input_allowed(
+        &self,
+        pressure: Option<SchedulerLane>,
+    ) -> Result<(), SchedulerError> {
+        if pressure.is_some() {
+            return Err(self.residence_error());
+        }
+        if self.state != SchedulerState::Running || self.controls_pending() {
+            return Err(SchedulerError::new(
+                SchedulerErrorKind::ControlPending,
+                None,
+            ));
+        }
+        Ok(())
     }
 }
 

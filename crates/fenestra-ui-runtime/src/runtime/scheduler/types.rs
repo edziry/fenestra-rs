@@ -5,9 +5,9 @@ use fenestra_ui_ir::prototype::InvalidationSet;
 
 use super::super::error::TransactionErrorKind;
 use super::super::state::RuntimeGeneration;
+use super::control::ControlSequence;
 use super::frame::FrameWork;
 
-pub(super) const CONTROL_ENVELOPE_BYTES: usize = 32;
 pub(super) const VISUAL_ENVELOPE_BYTES: usize = 40;
 
 /// Monotonic tick supplied by one scheduler clock domain.
@@ -238,6 +238,8 @@ pub enum SchedulerAction {
     RequestFrame,
     /// Offer immutable committed work to the renderer for atomic admission.
     OfferFrame(FrameWork),
+    /// Stop renderer intake after all earlier accepted controls are processed.
+    StopRenderer(ControlSequence),
 }
 
 /// Owned summary of one scheduler-controlled transaction attempt.

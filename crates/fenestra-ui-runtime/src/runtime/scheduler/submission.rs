@@ -62,10 +62,10 @@ impl UiScheduler {
         Ok(SchedulerInputResult::FrameAccepted(submission))
     }
 
-    pub(super) fn complete(
-        &mut self,
+    pub(super) fn validate_completion_watermark(
+        &self,
         watermark: CompletionWatermark,
-    ) -> Result<SchedulerInputResult, SchedulerError> {
+    ) -> Result<(), SchedulerError> {
         if watermark.epoch() != self.renderer_epoch {
             return Err(SchedulerError::new(
                 SchedulerErrorKind::ForeignRendererEpoch,
@@ -81,18 +81,21 @@ impl UiScheduler {
                 None,
             ));
         }
-        if let Some(completed) = self.completed_token {
-            if watermark.token() < completed {
-                return Err(SchedulerError::new(
-                    SchedulerErrorKind::CompletionRegression,
-                    None,
-                ));
-            }
-            if watermark.token() == completed {
-                return Ok(SchedulerInputResult::CompletionUnchanged);
-            }
+        if let Some(completed) = self.completed_token
+            && watermark.token() < completed
+        {
+            return Err(SchedulerError::new(
+                SchedulerErrorKind::CompletionRegression,
+                None,
+            ));
         }
+        Ok(())
+    }
 
+    pub(super) fn apply_completion(
+        &mut self,
+        watermark: CompletionWatermark,
+    ) -> Result<(), SchedulerError> {
         let released = self
             .in_flight
             .iter()
@@ -108,7 +111,7 @@ impl UiScheduler {
         self.in_flight.drain(..released);
         self.in_flight_bytes = remaining_bytes;
         self.completed_token = Some(watermark.token());
-        Ok(SchedulerInputResult::CompletionAdvanced { released })
+        Ok(())
     }
 
     fn ensure_offer(&self, frame: FrameId) -> Result<(), SchedulerError> {
