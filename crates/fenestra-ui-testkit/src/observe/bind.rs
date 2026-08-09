@@ -1,3 +1,5 @@
+mod preflight;
+
 use std::collections::BTreeMap;
 
 use fenestra_ui_runtime::prototype::{FragmentId, NodeId};
@@ -14,10 +16,40 @@ pub(super) enum BoundFragmentV1 {
     Present(Vec<(u64, NodeId)>),
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct ReportedCountsV1 {
+    nodes: usize,
+    fragments: usize,
+    properties: usize,
+}
+
+impl ReportedCountsV1 {
+    pub(super) const fn new(nodes: usize, fragments: usize, properties: usize) -> Self {
+        Self {
+            nodes,
+            fragments,
+            properties,
+        }
+    }
+
+    pub(super) const fn nodes(self) -> usize {
+        self.nodes
+    }
+
+    pub(super) const fn fragments(self) -> usize {
+        self.fragments
+    }
+
+    pub(super) const fn properties(self) -> usize {
+        self.properties
+    }
+}
+
 pub(super) struct BoundSnapshotV1 {
     identities: IdentityIndexV1,
     children: BTreeMap<NodePathV1, Vec<NodeId>>,
     fragments: BTreeMap<FragmentPathV1, BoundFragmentV1>,
+    reported_counts: ReportedCountsV1,
 }
 
 impl BoundSnapshotV1 {
@@ -32,6 +64,10 @@ impl BoundSnapshotV1 {
     pub(super) fn fragment(&self, path: &FragmentPathV1) -> Option<&BoundFragmentV1> {
         self.fragments.get(path)
     }
+
+    pub(super) const fn reported_counts(&self) -> ReportedCountsV1 {
+        self.reported_counts
+    }
 }
 
 pub(super) fn bind_expected_paths_v1<V: SnapshotViewV1 + ?Sized>(
@@ -39,6 +75,7 @@ pub(super) fn bind_expected_paths_v1<V: SnapshotViewV1 + ?Sized>(
     view: &V,
     limits: HarnessLimitsV1,
 ) -> Result<BoundSnapshotV1, HarnessError> {
+    let reported_counts = preflight::preflight_snapshot_v1(expected, view, limits)?;
     let root = NodePathV1::root();
     if expected.node(&root).is_none() {
         return Err(state_mismatch());
@@ -114,6 +151,7 @@ pub(super) fn bind_expected_paths_v1<V: SnapshotViewV1 + ?Sized>(
         identities,
         children,
         fragments,
+        reported_counts,
     })
 }
 

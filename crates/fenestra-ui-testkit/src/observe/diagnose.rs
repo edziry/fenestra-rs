@@ -1,7 +1,7 @@
 use fenestra_ui_runtime::prototype::NodeId;
 
 use super::bind::{BoundFragmentV1, BoundSnapshotV1};
-use super::limits::state_mismatch;
+use super::limits::{arithmetic_error, state_mismatch};
 use super::view::SnapshotViewV1;
 use crate::error::HarnessError;
 use crate::fingerprint::{
@@ -119,6 +119,44 @@ pub(super) fn diagnose_child_order_v1(
                 FingerprintFieldV1::ChildOrder,
                 FingerprintSummaryV1::Nodes(expected_children),
                 FingerprintSummaryV1::Nodes(observed_paths),
+            )
+            .map(Some);
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn diagnose_counts_v1(
+    expected: &NormalizedStateV1,
+    observed: &BoundSnapshotV1,
+) -> Result<Option<FailureFingerprintV1>, HarnessError> {
+    let reported = observed.reported_counts();
+    let counts = [
+        (
+            FingerprintFieldV1::NodeCount,
+            expected.node_count(),
+            reported.nodes(),
+        ),
+        (
+            FingerprintFieldV1::FragmentCount,
+            expected.fragment_count(),
+            reported.fragments(),
+        ),
+        (
+            FingerprintFieldV1::PropertyCount,
+            expected.property_slot_count(),
+            reported.properties(),
+        ),
+    ];
+    for (field, expected_count, observed_count) in counts {
+        let expected_count = u32::try_from(expected_count).map_err(|_| arithmetic_error())?;
+        let observed_count = u32::try_from(observed_count).map_err(|_| arithmetic_error())?;
+        if expected_count != observed_count {
+            return fingerprint(
+                FingerprintLocationV1::Global,
+                field,
+                FingerprintSummaryV1::Count(expected_count),
+                FingerprintSummaryV1::Count(observed_count),
             )
             .map(Some);
         }

@@ -87,6 +87,9 @@ pub(crate) fn observe_snapshot_against_view_v1<V: view::SnapshotViewV1 + ?Sized>
     if let Some(fingerprint) = diagnose::diagnose_child_order_v1(expected, &observed)? {
         return Ok(ObservationOutcomeV1::Mismatch(fingerprint));
     }
+    if let Some(fingerprint) = diagnose::diagnose_counts_v1(expected, &observed)? {
+        return Ok(ObservationOutcomeV1::Mismatch(fingerprint));
+    }
     partial::observe_snapshot_indexed_v1(construction, view, limits)
         .map(ObservationOutcomeV1::Complete)
 }
