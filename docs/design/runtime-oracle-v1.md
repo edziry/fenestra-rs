@@ -1,6 +1,6 @@
 # Runtime oracle V1 wire and generation contract
 
-Status: active
+Status: complete locally
 Work unit: WU-0005
 Branch: `test/runtime-oracles`
 Research baseline: `fenestra-research` commit `176c42139776ed9f1ef879cd135bddadaf12a9da`
