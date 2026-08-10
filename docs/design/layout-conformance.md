@@ -170,8 +170,8 @@ not authorize such a break.
    engine output, transaction rollback, and generation/invalidation correlation.
 7. Projection RED: keyed insert, move, update, remove and resize correlate exact
    bounds with hit and scene records at every committed generation.
-8. Evidence RED: canonical corpus and runtime artifacts, exact inclusive bounds,
-   deterministic bytes, and dependency/environment manifests.
+8. Evidence RED: one canonical corpus-and-runtime artifact, exact inclusive
+   bounds, deterministic bytes, and dependency/environment manifests.
 
 Each behavior begins with an expected failing test and receives a focused RED
 commit before its minimum GREEN implementation when the split remains cohesive.
