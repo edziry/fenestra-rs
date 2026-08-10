@@ -4,6 +4,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const TAFFY_DEPENDENCY: &str = "taffy = { version = \"=0.13.0\", default-features = false, features = [\"std\", \"taffy_tree\", \"flexbox\"] }";
+const RUNTIME_DEV_DEPENDENCIES: &str = "\
+fenestra-ui-ir.workspace = true
+fenestra-ui-runtime.workspace = true
+fenestra-ui-testkit.workspace = true";
 
 #[test]
 fn probe_manifest_has_the_exact_private_taffy_pin_and_features() {
@@ -46,6 +50,26 @@ fn taffy_dependency_does_not_leak_to_other_workspace_manifests() {
 }
 
 #[test]
+fn runtime_acceptance_dependencies_are_exactly_dev_only() {
+    let manifest_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let manifest = read(&manifest_path);
+    let normal = manifest_section(&manifest, "[dependencies]");
+    let development = manifest_section(&manifest, "[dev-dependencies]");
+
+    for dependency in [
+        "fenestra-ui-ir.workspace",
+        "fenestra-ui-runtime.workspace",
+        "fenestra-ui-testkit.workspace",
+    ] {
+        assert!(
+            !normal.contains(dependency),
+            "runtime acceptance dependency leaked into normal dependencies"
+        );
+    }
+    assert_eq!(development.trim(), RUNTIME_DEV_DEPENDENCIES);
+}
+
+#[test]
 fn lockfile_has_the_exact_candidate_and_transitive_sections() {
     let lock = read(&workspace_root().join("Cargo.lock"));
 
@@ -67,8 +91,20 @@ fn lockfile_has_the_exact_candidate_and_transitive_sections() {
         &lock,
         "fenestra-ui-exp-0008-layout-conformance",
         "0.1.1",
-        Some("dependencies = [\n \"fenestra-ui-layout\",\n \"taffy\",\n]"),
+        Some(
+            "dependencies = [\n \"fenestra-ui-ir\",\n \"fenestra-ui-layout\",\n \"fenestra-ui-runtime\",\n \"fenestra-ui-testkit\",\n \"taffy\",\n]",
+        ),
     );
+}
+
+fn manifest_section<'a>(manifest: &'a str, heading: &str) -> &'a str {
+    manifest
+        .split_once(heading)
+        .unwrap_or_else(|| panic!("missing {heading}"))
+        .1
+        .split("\n[")
+        .next()
+        .expect("manifest section must have a body")
 }
 
 fn assert_package(lock: &str, name: &str, version: &str, dependencies: Option<&str>) {

@@ -319,7 +319,10 @@ dependencies = [
 name = "fenestra-ui-exp-0008-layout-conformance"
 version = "0.1.1"
 dependencies = [
+ "fenestra-ui-ir",
  "fenestra-ui-layout",
+ "fenestra-ui-runtime",
+ "fenestra-ui-testkit",
  "taffy",
 ]
 
