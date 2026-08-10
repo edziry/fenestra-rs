@@ -182,6 +182,40 @@ fn padding_fit_uses_resolved_extents_and_widened_sums() {
 }
 
 #[test]
+fn padding_fit_uses_the_clamped_preference_not_a_raw_constraint_field() {
+    assert_valid(
+        &[root_with_width_and_padding(
+            dimension(10, 3, 20),
+            padding(10, 0, 0, 0),
+        )],
+        VIEWPORT,
+        GENEROUS_LIMITS,
+    );
+    assert_invalid(
+        &[root_with_width_and_padding(
+            dimension(10, 30, 20),
+            padding(21, 0, 0, 0),
+        )],
+        VIEWPORT,
+        GENEROUS_LIMITS,
+        LayoutInputErrorKindV1::PaddingExceedsExtent(LayoutExtentV1::Width),
+        input_node(0),
+    );
+}
+
+#[test]
+fn widened_padding_equality_at_i32_max_is_valid() {
+    assert_valid(
+        &[root_with_width_and_padding(
+            dimension(0, i32::MAX, i32::MAX),
+            padding(i32::MAX, 0, 0, 0),
+        )],
+        VIEWPORT,
+        GENEROUS_LIMITS,
+    );
+}
+
+#[test]
 fn negative_gap_is_rejected_and_full_nonnegative_domain_is_admitted() {
     assert_invalid(
         &[node_with(
@@ -235,4 +269,11 @@ const fn root_with_padding(
         padding,
         0,
     )
+}
+
+const fn root_with_width_and_padding(
+    width: fenestra_ui_layout::prototype::LayoutDimensionV1,
+    padding: fenestra_ui_layout::prototype::LayoutPaddingV1,
+) -> fenestra_ui_layout::prototype::LayoutNodeV1 {
+    node_with(0, None, width, dimension(0, 10, 10), padding, 0)
 }

@@ -49,6 +49,14 @@ fn every_key_is_checked_before_any_rectangle_field() {
         LayoutOutputErrorKindV1::KeyMismatch,
         output_record(1),
     );
+    assert_output_error(
+        vec![
+            record(0, rect(0, 0, 0, 0)),
+            record(u32::MAX, rect(0, 0, 0, 0)),
+        ],
+        LayoutOutputErrorKindV1::KeyMismatch,
+        output_record(1),
+    );
 }
 
 #[test]

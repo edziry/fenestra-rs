@@ -96,6 +96,61 @@ fn valid_authored_preorder_accepts_nested_and_sibling_subtrees() {
 }
 
 #[test]
+fn authored_preorder_can_pop_multiple_completed_subtrees_but_never_reopen_one() {
+    let valid = [
+        root(),
+        node(1, Some(0)),
+        node(2, Some(1)),
+        node(3, Some(2)),
+        node(4, Some(0)),
+        node(5, Some(4)),
+        node(6, Some(0)),
+    ];
+    assert_valid(&valid, VIEWPORT, LayoutLimitsV1::new(7, 4, 3));
+
+    let reopened = [
+        root(),
+        node(1, Some(0)),
+        node(2, Some(1)),
+        node(3, Some(2)),
+        node(4, Some(0)),
+        node(5, Some(1)),
+    ];
+    assert_invalid(
+        &reopened,
+        VIEWPORT,
+        GENEROUS_LIMITS,
+        LayoutInputErrorKindV1::InvalidPreorder,
+        input_node(5),
+    );
+}
+
+#[test]
+fn extreme_keys_and_parents_are_classified_without_indexing_them() {
+    assert_invalid(
+        &[root(), node(u32::MAX, Some(0))],
+        VIEWPORT,
+        GENEROUS_LIMITS,
+        LayoutInputErrorKindV1::NonDenseKey,
+        input_node(1),
+    );
+    assert_invalid(
+        &[root(), node(1, Some(u32::MAX))],
+        VIEWPORT,
+        GENEROUS_LIMITS,
+        LayoutInputErrorKindV1::MissingParent,
+        input_node(1),
+    );
+    assert_invalid(
+        &[root(), node(1, Some(2)), node(99, Some(0))],
+        VIEWPORT,
+        GENEROUS_LIMITS,
+        LayoutInputErrorKindV1::MissingParent,
+        input_node(1),
+    );
+}
+
+#[test]
 fn node_capacity_is_inclusive_and_rejects_one_over_first() {
     let nodes = [root(), node(1, Some(0)), node(2, Some(0))];
     assert_valid(&nodes, VIEWPORT, LayoutLimitsV1::new(3, 2, 2));
@@ -136,5 +191,35 @@ fn child_capacity_is_inclusive_and_reports_the_first_parent() {
         LayoutLimitsV1::new(3, 3, 1),
         LayoutInputErrorKindV1::LimitExceeded(LayoutLimitKindV1::ChildrenPerNode),
         input_node(0),
+    );
+}
+
+#[test]
+fn zero_depth_and_child_limits_report_the_trusted_owner() {
+    assert_invalid(
+        &[root()],
+        VIEWPORT,
+        LayoutLimitsV1::new(1, 0, 0),
+        LayoutInputErrorKindV1::LimitExceeded(LayoutLimitKindV1::Depth),
+        input_node(0),
+    );
+    assert_invalid(
+        &[root(), node(1, Some(0))],
+        VIEWPORT,
+        LayoutLimitsV1::new(2, 2, 0),
+        LayoutInputErrorKindV1::LimitExceeded(LayoutLimitKindV1::ChildrenPerNode),
+        input_node(0),
+    );
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn limits_larger_than_the_key_domain_do_not_narrow_small_inputs() {
+    let wider_than_u32 = usize::try_from(u64::from(u32::MAX) + 1)
+        .expect("64-bit usize represents one past the u32 key domain");
+    assert_valid(
+        &[root()],
+        VIEWPORT,
+        LayoutLimitsV1::new(wider_than_u32, wider_than_u32, wider_than_u32),
     );
 }
