@@ -6,6 +6,7 @@ mod engine;
 mod error;
 mod limits;
 mod model;
+mod validation;
 mod vocabulary;
 
 /// Reserved unstable surface for layout feasibility work.

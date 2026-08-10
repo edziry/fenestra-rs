@@ -2,17 +2,13 @@ use std::panic::{RefUnwindSafe, UnwindSafe};
 
 use crate::error::{
     LayoutEngineErrorKindV1, LayoutEngineErrorV1, LayoutErrorLocationV1, LayoutErrorV1,
-    LayoutInputErrorKindV1,
 };
 use crate::limits::LayoutLimitsV1;
 use crate::model::{LayoutInputV1, LayoutNodeV1, LayoutOutputV1, LayoutViewportV1};
-use crate::vocabulary::LayoutExtentV1;
+use crate::validation::{validate_input_v1, validate_output_v1};
 
-/// Opaque proof that the currently implemented viewport preflight accepted one
+/// Opaque proof that complete version-1 core input validation accepted one
 /// borrowed input.
-///
-/// Full topology and field validation is reserved for the immediately
-/// following contract slice. Candidate adapters are not admitted before it.
 #[derive(Clone, Copy)]
 pub struct ValidatedLayoutInputV1<'a> {
     input: LayoutInputV1<'a>,
@@ -23,13 +19,13 @@ impl<'a> ValidatedLayoutInputV1<'a> {
         Self { input }
     }
 
-    /// Returns the preflighted present logical viewport.
+    /// Returns the validated present logical viewport.
     #[must_use]
     pub const fn viewport(self) -> LayoutViewportV1 {
         self.input.viewport()
     }
 
-    /// Returns raw nodes; the next contract slice validates authored preorder.
+    /// Returns validated nodes in dense authored preorder.
     #[must_use]
     pub const fn nodes(self) -> &'a [LayoutNodeV1] {
         self.input.nodes()
@@ -38,40 +34,26 @@ impl<'a> ValidatedLayoutInputV1<'a> {
 
 /// Call-local candidate-neutral layout computation boundary.
 pub trait LayoutEngineV1: Send + Sync + Unpin + UnwindSafe + RefUnwindSafe + 'static {
-    /// Computes one owned raw output from the currently preflighted input.
+    /// Computes one owned raw output from fully validated core input.
     fn compute(
         &self,
         input: ValidatedLayoutInputV1<'_>,
     ) -> Result<LayoutOutputV1, LayoutEngineErrorV1>;
 }
 
-/// Preflights the viewport, invokes one engine, and returns its owned raw
-/// output.
-///
-/// Additional topology and output checks are introduced only with their own
-/// executable contract tests.
+/// Validates core input, invokes one engine, and validates its owned output.
 pub fn compute_layout_v1<E: LayoutEngineV1 + ?Sized>(
     engine: &E,
     input: LayoutInputV1<'_>,
-    _limits: LayoutLimitsV1,
+    limits: LayoutLimitsV1,
 ) -> Result<LayoutOutputV1, LayoutErrorV1> {
-    let viewport = input.viewport();
-    if viewport.width() < 0 {
-        return Err(LayoutErrorV1::input(
-            LayoutInputErrorKindV1::NegativeViewport(LayoutExtentV1::Width),
-            LayoutErrorLocationV1::Viewport,
-        ));
-    }
-    if viewport.height() < 0 {
-        return Err(LayoutErrorV1::input(
-            LayoutInputErrorKindV1::NegativeViewport(LayoutExtentV1::Height),
-            LayoutErrorLocationV1::Viewport,
-        ));
-    }
-
-    engine
+    validate_input_v1(input, limits)
+        .map_err(|(kind, location)| LayoutErrorV1::input(kind, location))?;
+    let output = engine
         .compute(ValidatedLayoutInputV1::new(input))
-        .map_err(LayoutErrorV1::from_engine)
+        .map_err(LayoutErrorV1::from_engine)?;
+    validate_output_v1(input.nodes(), output)
+        .map_err(|(kind, location)| LayoutErrorV1::output(kind, location))
 }
 
 /// Owned integer reference engine reserved for the version-1 stack contract.

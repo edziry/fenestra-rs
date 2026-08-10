@@ -254,6 +254,7 @@ fn expected_input_error_kinds() -> &'static [LayoutInputErrorKindV1] {
             extent: Width,
             field: Maximum,
         },
+        InvertedConstraint(Width),
         NegativeConstraint {
             extent: Height,
             field: Minimum,
@@ -266,7 +267,6 @@ fn expected_input_error_kinds() -> &'static [LayoutInputErrorKindV1] {
             extent: Height,
             field: Maximum,
         },
-        InvertedConstraint(Width),
         InvertedConstraint(Height),
         NegativePadding(LayoutPaddingSideV1::Left),
         NegativePadding(LayoutPaddingSideV1::Right),

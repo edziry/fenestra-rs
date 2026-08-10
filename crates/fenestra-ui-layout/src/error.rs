@@ -72,6 +72,7 @@ impl LayoutInputErrorKindV1 {
             extent: LayoutExtentV1::Width,
             field: LayoutConstraintFieldV1::Maximum,
         },
+        Self::InvertedConstraint(LayoutExtentV1::Width),
         Self::NegativeConstraint {
             extent: LayoutExtentV1::Height,
             field: LayoutConstraintFieldV1::Minimum,
@@ -84,7 +85,6 @@ impl LayoutInputErrorKindV1 {
             extent: LayoutExtentV1::Height,
             field: LayoutConstraintFieldV1::Maximum,
         },
-        Self::InvertedConstraint(LayoutExtentV1::Width),
         Self::InvertedConstraint(LayoutExtentV1::Height),
         Self::NegativePadding(LayoutPaddingSideV1::Left),
         Self::NegativePadding(LayoutPaddingSideV1::Right),
@@ -335,6 +335,16 @@ impl LayoutErrorV1 {
         Self {
             kind: LayoutErrorKindV1::Engine(error.kind),
             location: error.location,
+        }
+    }
+
+    pub(crate) const fn output(
+        kind: LayoutOutputErrorKindV1,
+        location: LayoutErrorLocationV1,
+    ) -> Self {
+        Self {
+            kind: LayoutErrorKindV1::Output(kind),
+            location,
         }
     }
 
