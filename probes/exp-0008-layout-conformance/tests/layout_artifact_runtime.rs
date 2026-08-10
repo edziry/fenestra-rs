@@ -14,7 +14,7 @@ use runtime::{
     RuntimeArtifactFaultV1, RuntimeArtifactSliceV1, RuntimeArtifactV1, RuntimeExecutionLaneV1,
     RuntimeGeometryFieldV1, RuntimeHitFieldV1, RuntimeProjectionFieldV1, RuntimeProjectionLaneV1,
     RuntimeReceiptFieldV1, RuntimeSceneFieldV1, RuntimeStepV1, build_runtime_artifact_v1,
-    inject_runtime_artifact_fault_v1,
+    inject_runtime_artifact_fault_v1, runtime_lines_v1,
 };
 use script::{run_candidate_lane_v1, run_reference_lane_v1};
 use support::{
@@ -37,17 +37,100 @@ fn runtime_artifact_model_is_complete_and_faults_are_slice_atomic() {
         "runtime artifact model scaffold must materialize all seven milestones"
     );
     assert_registered_milestones(&model);
+    let canonical_lines = runtime_lines_v1(&model);
+    assert_runtime_lines(&canonical_lines);
+    assert_eq!(canonical_lines, runtime_lines_v1(&model));
 
     let faults = registered_faults(&model);
     assert_eq!(faults.len(), EXPECTED_FAULTS);
     for fault in faults.iter().copied() {
         let faulted = inject_runtime_artifact_fault_v1(&model, fault);
-        let changed = faults
+        let changed_slices = faults
             .iter()
             .copied()
             .filter(|slice| slice_changed(&model, &faulted, *slice))
             .collect::<Vec<_>>();
-        assert_eq!(changed, vec![fault]);
+        assert_eq!(changed_slices, vec![fault]);
+
+        let faulted_lines = runtime_lines_v1(&faulted);
+        let changed_rows = canonical_lines
+            .iter()
+            .zip(&faulted_lines)
+            .enumerate()
+            .filter_map(|(index, (left, right))| (left != right).then_some(index))
+            .collect::<Vec<_>>();
+        assert_eq!(faulted_lines.len(), canonical_lines.len());
+        assert_eq!(changed_rows.len(), 1, "{fault:?}");
+        assert!(faulted_lines[changed_rows[0]].starts_with(fault_row_tag(fault)));
+    }
+}
+
+fn assert_runtime_lines(lines: &[String]) {
+    assert_eq!(lines.len(), 109);
+    assert_eq!(
+        lines.first().map(String::as_str),
+        Some(
+            "runtime|steps=7|geometry=38|hit=24|scene=38|count-order=computed,geometry,semantics,hit,scene"
+        )
+    );
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("runtime-result|classification=pass")
+    );
+    assert_eq!(
+        lines[1],
+        "runtime-generation|step=initial|index=0|reference=receipt:-;projection:0;invalidation:none;mutations:0|candidate=receipt:-;projection:0;invalidation:none;mutations:0|oracle=surface:120,90;counts:5,5,1,3,5|reference=surface:120,90;counts:5,5,1,3,5|candidate=surface:120,90;counts:5,5,1,3,5"
+    );
+    assert_eq!(
+        lines[8],
+        "runtime-geometry|step=initial|index=0|record=0|oracle=path:root;bounds:0,0,100,80;clip:0,0,100,80|reference=path:root;bounds:0,0,100,80;clip:0,0,100,80|candidate=path:root;bounds:0,0,100,80;clip:0,0,100,80"
+    );
+    assert_eq!(
+        lines[46],
+        "runtime-hit|step=initial|index=0|record=0|oracle=path:root/s:0/s:0;clip:0,0,30,10|reference=path:root/s:0/s:0;clip:0,0,30,10|candidate=path:root/s:0/s:0;clip:0,0,30,10"
+    );
+    assert_eq!(
+        lines[70],
+        "runtime-scene|step=initial|index=0|record=0|oracle=path:root;rect:0,0,100,80;rgba:1,1,1,255|reference=path:root;rect:0,0,100,80;rgba:1,1,1,255|candidate=path:root;rect:0,0,100,80;rgba:1,1,1,255"
+    );
+    for (tag, expected) in [
+        ("runtime-generation|", 7),
+        ("runtime-geometry|", 38),
+        ("runtime-hit|", 24),
+        ("runtime-scene|", 38),
+    ] {
+        assert_eq!(
+            lines.iter().filter(|line| line.starts_with(tag)).count(),
+            expected
+        );
+    }
+    assert!(lines.iter().all(|line| line.len() <= 512));
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.bytes().all(|byte| byte.is_ascii_graphic()))
+    );
+    let source = lines.join("\n");
+    for forbidden in [
+        "NodeId",
+        "FragmentId",
+        "DefaultKey",
+        "Debug",
+        "/home/",
+        "target/",
+    ] {
+        assert!(!source.contains(forbidden));
+    }
+}
+
+const fn fault_row_tag(fault: RuntimeArtifactFaultV1) -> &'static str {
+    match fault {
+        RuntimeArtifactFaultV1::Receipt { .. } | RuntimeArtifactFaultV1::Projection { .. } => {
+            "runtime-generation|"
+        }
+        RuntimeArtifactFaultV1::Geometry { .. } => "runtime-geometry|",
+        RuntimeArtifactFaultV1::Hit { .. } => "runtime-hit|",
+        RuntimeArtifactFaultV1::Scene { .. } => "runtime-scene|",
     }
 }
 

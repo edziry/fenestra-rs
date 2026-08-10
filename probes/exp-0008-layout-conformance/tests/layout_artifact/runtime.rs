@@ -1,8 +1,17 @@
+#[path = "runtime/build.rs"]
+mod build;
+#[path = "runtime/fault.rs"]
+mod fault;
+#[path = "runtime/lines.rs"]
+mod lines;
+
 use fenestra_ui_ir::prototype::InvalidationSet;
 use fenestra_ui_runtime::prototype::{HeadlessRect, HeadlessSurface};
 use fenestra_ui_testkit::prototype::NodePathV1;
 
-use crate::script::MilestoneV1;
+pub(super) use self::build::build_runtime_artifact_v1;
+pub(super) use self::fault::inject_runtime_artifact_fault_v1;
+pub(super) use self::lines::runtime_lines_v1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum RuntimeStepV1 {
@@ -229,19 +238,3 @@ pub(super) enum RuntimeArtifactFaultV1 {
 }
 
 pub(super) type RuntimeArtifactSliceV1 = RuntimeArtifactFaultV1;
-
-pub(super) fn build_runtime_artifact_v1(
-    _reference: &[MilestoneV1],
-    _candidate: &[MilestoneV1],
-) -> RuntimeArtifactV1 {
-    RuntimeArtifactV1 {
-        milestones: Vec::new(),
-    }
-}
-
-pub(super) fn inject_runtime_artifact_fault_v1(
-    model: &RuntimeArtifactV1,
-    _fault: RuntimeArtifactFaultV1,
-) -> RuntimeArtifactV1 {
-    model.clone()
-}
