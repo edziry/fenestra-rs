@@ -127,6 +127,8 @@ separate core record limit.
 Diagnostics use trusted input or output ordinals rather than malformed supplied
 keys. Their closed kind and location are public; `Display` and `Debug` expose no
 input scalar, candidate diagnostic, pointer, or allocation detail.
+Far-edge arithmetic names the root or child whose edge failed. Content-origin
+and gap-advance arithmetic name the parent that owns the padding or gap.
 
 The registered WU-0011 profile is:
 
