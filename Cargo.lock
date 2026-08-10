@@ -344,6 +344,7 @@ name = "fenestra-ui-runtime"
 version = "0.1.1"
 dependencies = [
  "fenestra-ui-ir",
+ "fenestra-ui-layout",
 ]
 
 [[package]]
