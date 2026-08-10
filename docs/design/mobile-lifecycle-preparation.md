@@ -27,9 +27,10 @@ a prerequisite.
   fabricating a zero viewport and may retain the last immutable generation.
 - Density, physical pixels, safe area, orientation, keyboard bounds, window and
   surface handles, lifecycle events, epochs, and thread ownership are absent.
-- At equal logical viewport and node constraints, the harness labels exterior
-  scale contexts 1.0, 1.25, and 2.0, passes byte-identical logical input, and
-  requires byte-identical layout output. It does not test physical conversion.
+- Physical scale is structurally absent from the layout input and artifact.
+  Equal logical viewport and node constraints produce the same deterministic
+  output, but WU-0011 does not execute labeled scale contexts or test physical
+  conversion. That evidence belongs to a later platform work unit.
 - The WU-0011 adapter retains no candidate cache. A later cache is allowed only
   as semantically invisible performance state whose purge cannot change output.
 - Geometry, hit testing, and scene data correlate through runtime generation,

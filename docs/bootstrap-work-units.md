@@ -189,6 +189,7 @@ Exit: both authoring paths share semantics rather than merely similar syntax.
 Branch: `experiment/layout-conformance`
 Design: [layout conformance plan](design/layout-conformance.md)
 Reference: [layout reference contract](design/layout-conformance-reference.md)
+Verification: [layout conformance verification](verification/WU-0011-layout-conformance.md)
 
 - Research: inspect the current projection, runtime transaction, invalidation,
   scheduler, hit, scene, and native seams; screen current layout candidates,

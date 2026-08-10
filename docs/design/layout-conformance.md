@@ -1,6 +1,6 @@
 # WU-0011 layout conformance plan
 
-Status: implementation-ready
+Status: implemented; local verification complete; Windows pending
 Work unit: WU-0011
 Research baseline: `fenestra-research` commit
 `176c42139776ed9f1ef879cd135bddadaf12a9da`
@@ -23,13 +23,13 @@ The reference contract is specified in
 dependency decision is specified in
 [mobile-lifecycle-preparation.md](mobile-lifecycle-preparation.md).
 
-## Current state and replacement seam
+## Entry state and replacement seam
 
-`fenestra-ui-runtime` currently performs layout inside
-`runtime/headless/build.rs`. It traverses the committed tree in authored order,
-places every child at its parent's x coordinate, advances one vertical cursor,
-and clips the result. The same projection then derives hit and scene records.
-The testkit clean rebuild implements an independent copy of that fixture rule.
+At entry, `fenestra-ui-runtime` performed layout inside
+`runtime/headless/build.rs`. It traversed the committed tree in authored order,
+placed every child at its parent's x coordinate, advanced one vertical cursor,
+and clipped the result. The same projection then derived hit and scene records.
+The testkit clean rebuild retained an independent copy of that fixture rule.
 
 WU-0011 extracts only the bounds calculation:
 
@@ -70,10 +70,10 @@ It owns no stylesheets, authored names, runtime identities, mutations,
 visibility, clipping, hit testing, scene data, platform state, physical scale,
 window or surface handles, text measurement, cache policy, or candidate types.
 
-`fenestra-ui-runtime` depends on this package. `fenestra-ui-testkit` depends on
-it only to construct inputs and inspect outputs; its oracle does not call the
-reference implementation. A disposable WU-0011 probe owns the Taffy adapter.
-The facade does not re-export the new prototype.
+`fenestra-ui-runtime` depends on this package. `fenestra-ui-testkit` reaches it
+only through runtime and retains an independent oracle. A disposable WU-0011
+probe depends directly on layout, uses testkit only for runtime evidence, and
+owns the Taffy adapter. The facade does not re-export the new prototype.
 
 ## Candidate screen
 
@@ -179,10 +179,12 @@ commit before its minimum GREEN implementation when the split remains cohesive.
 ## Candidate result classification
 
 - `pass`: every supported valid corpus case and the registered runtime script
-  match the independent oracle exactly; all invalid input is rejected before
-  candidate invocation; output conversion is bounded and deterministic.
-- `adapt`: a documented bounded adapter rule is required and makes the complete
-  admitted corpus pass without changing the neutral contract.
+  match the independent oracle exactly; core-invalid input is rejected before
+  engine invocation, profile-invalid input before candidate backend or tree
+  construction, and output conversion is bounded and deterministic.
+- `adapt`: an additional documented corrective rule beyond the registered
+  mapping is required and makes the complete admitted corpus pass without
+  changing the neutral contract.
 - `stop`: panic on admitted valid input, non-finite or unbounded output,
   candidate-type leakage, failure to preserve runtime atomicity, native
   dependency admission, or an unresolved correctness mismatch.
@@ -198,9 +200,10 @@ axis-specific gap: row maps horizontal gap and zero vertical gap, while column
 maps zero horizontal gap and vertical gap. The logical viewport is passed as
 definite available space even though fixed Stack bounds do not depend on it. It
 disables Taffy's default rounding, accumulates parent-relative locations into
-absolute edges with checked arithmetic, then applies the contract rounding once
-and emits records in authored-key order. It retains an authored-key-to-candidate
-ID map only within the call and retains no Taffy tree or cache between calls.
+absolute edges with finite and edge-bound validation, then applies the contract
+rounding once and emits records in authored-key order. It retains an
+authored-key-to-candidate ID map only within the call and retains no Taffy tree
+or cache between calls.
 Runtime visibility never maps to `Display::None`.
 
 For each dimension the adapter maps preferred to `size`, minimum to `min_size`,
