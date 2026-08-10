@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 fenestra-ui-layout.workspace = true
+taffy = { version = "=0.13.0", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
