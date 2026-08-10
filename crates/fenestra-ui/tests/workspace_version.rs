@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const FIRST_PRE_ALPHA_VERSION: &str = "0.1.0";
-const MEMBER_MANIFESTS: [&str; 10] = [
+const FIRST_PRE_ALPHA_VERSION: &str = "0.1.1";
+const MEMBER_MANIFESTS: [&str; 11] = [
     "crates/fenestra-ui/Cargo.toml",
     "crates/fenestra-ui-authoring/Cargo.toml",
     "crates/fenestra-ui-ir/Cargo.toml",
@@ -13,6 +13,7 @@ const MEMBER_MANIFESTS: [&str; 10] = [
     "probes/exp-0001-native-spine/Cargo.toml",
     "probes/exp-0001-spine/Cargo.toml",
     "probes/exp-0007-typed-authoring/Cargo.toml",
+    "probes/exp-0008-layout-conformance/Cargo.toml",
 ];
 
 #[test]
@@ -21,9 +22,9 @@ fn workspace_uses_one_explicit_pre_alpha_semver_line() {
 
     let root = workspace_root();
     let workspace_manifest = read(&root.join("Cargo.toml"));
-    assert!(workspace_manifest.contains("version = \"0.1.0\""));
+    assert!(workspace_manifest.contains("version = \"0.1.1\""));
     assert_eq!(
-        workspace_manifest.matches("version = \"=0.1.0\"").count(),
+        workspace_manifest.matches("version = \"=0.1.1\"").count(),
         7
     );
     assert_eq!(workspace_dependency_count(&workspace_manifest), 7);
