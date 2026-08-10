@@ -278,6 +278,23 @@ Bounds are enforced in order: records, line bytes, artifact bytes. Exact limits
 are accepted and one-over failures are typed. Hashes and environmental timing,
 RSS, and target size summarize versioned bytes but are not correctness inputs.
 
+The version 1 artifact is one pipe-delimited file with exactly 412 records. Its
+direct section contains 23 case headers, 120 input-node rows, 120 output rows,
+and 23 case-result rows. Every output row carries independently obtained
+oracle, integer-reference, and candidate records together; separate rows per
+lane would exceed the registered record ceiling. The runtime section contains
+one header, 7 generation rows, 38 geometry rows, 24 hit rows, 38 scene rows,
+and one result row. Its stable steps are initial, color, insert, move, update,
+remove, and resize, and each payload row carries the oracle, reference, and
+candidate lanes explicitly with normalized semantic paths rather than runtime
+identities.
+
+Artifact validation is two-phase. It first validates the complete typed model
+and record count before rendering any row. It then validates every rendered
+line before the accumulated byte count. This makes simultaneous crossings
+observe the required Records, LineBytes, ArtifactBytes priority and prevents a
+late 513th record from losing to an earlier long line.
+
 ## Exit
 
 WU-0011 passes only when all supported cases and the runtime script match the
