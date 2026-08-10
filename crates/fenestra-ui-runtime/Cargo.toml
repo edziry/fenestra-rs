@@ -11,6 +11,4 @@ workspace = true
 
 [dependencies]
 fenestra-ui-ir.workspace = true
-
-[dev-dependencies]
 fenestra-ui-layout.workspace = true
