@@ -27,6 +27,31 @@ fn candidate_scalar_ceiling_is_inclusive_for_constraints_padding_gap_and_viewpor
 }
 
 #[test]
+fn right_and_bottom_padding_at_the_candidate_ceiling_are_admitted() {
+    let nodes = [
+        node(
+            0,
+            None,
+            Column,
+            fixed(4096),
+            fixed(4096),
+            padding(0, 4096, 0, 4096),
+            0,
+        ),
+        fixed_node(1, Some(0), Column, 0, 0),
+    ];
+    let output = compute_layout_v1(
+        &TaffyStackEngineV1::new(),
+        LayoutInputV1::new(viewport(4096, 4096), &nodes),
+        REGISTERED_LAYOUT_LIMITS_V1,
+    )
+    .expect("right and bottom padding at 4096 must be admitted");
+
+    assert_eq!(output.records()[1].bounds().x(), 0);
+    assert_eq!(output.records()[1].bounds().y(), 0);
+}
+
+#[test]
 fn viewport_one_over_is_core_valid_but_candidate_rejected() {
     let engine = TaffyStackEngineV1::new();
     let nodes = [fixed_node(0, None, Column, 1, 1)];
@@ -94,6 +119,55 @@ fn gap_one_over_is_core_valid_but_candidate_rejected() {
         &engine,
         viewport(0, 0),
         &nodes,
+        LayoutErrorLocationV1::InputNode { index: 0 },
+    );
+}
+
+#[test]
+fn admission_priority_is_viewport_then_node_major_fields() {
+    let engine = TaffyStackEngineV1::new();
+    let node_over = [node(
+        0,
+        None,
+        Column,
+        dimension(0, 0, 4097),
+        fixed(0),
+        padding(0, 0, 0, 0),
+        0,
+    )];
+    assert_candidate_rejection(
+        "viewport-before-node",
+        &engine,
+        viewport(4097, 0),
+        &node_over,
+        LayoutErrorLocationV1::Viewport,
+    );
+
+    let root_gap_before_child_constraint = [
+        node(
+            0,
+            None,
+            Column,
+            fixed(0),
+            fixed(0),
+            padding(0, 0, 0, 0),
+            4097,
+        ),
+        node(
+            1,
+            Some(0),
+            Column,
+            dimension(0, 0, 4097),
+            fixed(0),
+            padding(0, 0, 0, 0),
+            0,
+        ),
+    ];
+    assert_candidate_rejection(
+        "root-gap-before-child-constraint",
+        &engine,
+        viewport(0, 0),
+        &root_gap_before_child_constraint,
         LayoutErrorLocationV1::InputNode { index: 0 },
     );
 }

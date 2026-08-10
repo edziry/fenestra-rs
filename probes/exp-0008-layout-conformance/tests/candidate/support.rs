@@ -1,10 +1,9 @@
 use fenestra_ui_layout::prototype::{
     LayoutAxisV1, LayoutDimensionV1, LayoutEngineErrorKindV1, LayoutErrorKindV1,
-    LayoutErrorLocationV1, LayoutInputV1, LayoutLimitsV1, LayoutNodeKeyV1, LayoutNodeV1,
-    LayoutPaddingV1, LayoutStyleV1, LayoutViewportV1, ReferenceStackEngineV1, compute_layout_v1,
+    LayoutErrorLocationV1, LayoutInputV1, LayoutNodeKeyV1, LayoutNodeV1, LayoutPaddingV1,
+    LayoutStyleV1, LayoutViewportV1, REGISTERED_LAYOUT_LIMITS_V1, ReferenceStackEngineV1,
+    compute_layout_v1,
 };
-
-pub const LIMITS: LayoutLimitsV1 = LayoutLimitsV1::new(32, 8, 16);
 
 pub const fn dimension(minimum: i32, preferred: i32, maximum: i32) -> LayoutDimensionV1 {
     LayoutDimensionV1::new(minimum, preferred, maximum)
@@ -67,10 +66,14 @@ pub fn assert_candidate_rejection(
     location: LayoutErrorLocationV1,
 ) {
     let input = LayoutInputV1::new(viewport, nodes);
-    compute_layout_v1(&ReferenceStackEngineV1::new(), input, LIMITS)
-        .unwrap_or_else(|error| panic!("{name}: input must remain core-valid: {error:?}"));
+    compute_layout_v1(
+        &ReferenceStackEngineV1::new(),
+        input,
+        REGISTERED_LAYOUT_LIMITS_V1,
+    )
+    .unwrap_or_else(|error| panic!("{name}: input must remain core-valid: {error:?}"));
 
-    let error = compute_layout_v1(engine, input, LIMITS)
+    let error = compute_layout_v1(engine, input, REGISTERED_LAYOUT_LIMITS_V1)
         .expect_err("core-valid value above the candidate profile must be rejected");
     assert_eq!(
         error.kind(),

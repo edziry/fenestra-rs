@@ -5,6 +5,10 @@
 mod corpus;
 mod oracle;
 
+#[cfg(test)]
+#[path = "candidate/tests.rs"]
+mod candidate_tests;
+
 /// Reserved unstable surface for EXP-0008 conformance work.
 #[doc(hidden)]
 pub mod prototype {
