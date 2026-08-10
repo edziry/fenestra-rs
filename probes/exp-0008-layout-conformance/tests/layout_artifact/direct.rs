@@ -6,8 +6,8 @@ use fenestra_ui_exp_0008_layout_conformance::prototype::{
     TaffyStackEngineV1, compare_layout_records_v1, registered_layout_corpus_v1,
 };
 use fenestra_ui_layout::prototype::{
-    LayoutInputV1, LayoutNodeV1, LayoutRecordV1, LayoutViewportV1, REGISTERED_LAYOUT_LIMITS_V1,
-    ReferenceStackEngineV1, compute_layout_v1,
+    LayoutAxisV1, LayoutInputV1, LayoutNodeV1, LayoutRecordV1, LayoutViewportV1,
+    REGISTERED_LAYOUT_LIMITS_V1, ReferenceStackEngineV1, compute_layout_v1,
 };
 
 const CASE_NAMES: [&str; 23] = [
@@ -68,20 +68,27 @@ impl DirectClassificationV1 {
     const ALL: [Self; 3] = [Self::Pass, Self::Adapt, Self::Stop];
 }
 
-pub(super) fn assert_direct_artifact_contract() {
-    let canonical = build_direct_artifact();
+pub(super) fn assert_direct_artifact_contract(render: impl Fn(&DirectArtifactV1) -> Vec<u8>) {
+    let canonical = registered_direct_artifact_v1();
     assert_canonical_model(&canonical);
-    assert_eq!(canonical, build_direct_artifact());
+    assert_eq!(canonical, registered_direct_artifact_v1());
+    let canonical_lines = direct_lines_v1(&canonical);
+    assert_direct_lines(&canonical_lines);
 
     let retained_model = canonical.clone();
-    let canonical_slice = render_direct_artifact_v1(&canonical);
+    let canonical_slice = render(&canonical);
     let retained_slice = canonical_slice.clone();
     let mut fault_slices = Vec::new();
     for fault in direct_faults() {
         let mut changed = canonical.clone();
         apply_fault(&mut changed, fault);
         assert_ne!(changed, canonical, "{fault:?} must change the typed model");
-        fault_slices.push((fault, render_direct_artifact_v1(&changed)));
+        assert_ne!(
+            direct_lines_v1(&changed),
+            canonical_lines,
+            "{fault:?} must change the rendered rows"
+        );
+        fault_slices.push((fault, render(&changed)));
         assert_eq!(
             canonical, retained_model,
             "{fault:?} changed the source model"
@@ -92,9 +99,13 @@ pub(super) fn assert_direct_artifact_contract() {
         );
     }
 
+    assert_eq!(canonical_slice, render(&canonical));
+    assert!(canonical_slice.ends_with(b"\n"));
+    assert!(!canonical_slice.ends_with(b"\n\n"));
     assert!(
-        !canonical_slice.is_empty(),
-        "the direct artifact renderer scaffold must stop returning an empty slice"
+        canonical_slice
+            .iter()
+            .all(|byte| *byte == b'\n' || (0x20..=0x7e).contains(byte))
     );
     for (fault, slice) in fault_slices {
         assert_ne!(
@@ -104,11 +115,112 @@ pub(super) fn assert_direct_artifact_contract() {
     }
 }
 
-fn render_direct_artifact_v1(_model: &DirectArtifactV1) -> Vec<u8> {
-    Vec::new()
+pub(super) fn direct_lines_v1(model: &DirectArtifactV1) -> Vec<String> {
+    let mut lines = Vec::with_capacity(286);
+    for (case_index, case) in model.cases.iter().enumerate() {
+        lines.push(format!(
+            "case|index={case_index}|name={}|viewport={},{}|nodes={}",
+            case.name,
+            case.viewport.width(),
+            case.viewport.height(),
+            case.input.len()
+        ));
+        for (ordinal, node) in case.input.iter().copied().enumerate() {
+            lines.push(input_line(case_index, ordinal, node));
+        }
+        for (ordinal, output) in case.outputs.iter().copied().enumerate() {
+            lines.push(format!(
+                "case-output|case={case_index}|ordinal={ordinal}|oracle={}|reference={}|candidate={}",
+                record_fields(output.oracle),
+                record_fields(output.reference),
+                record_fields(output.candidate)
+            ));
+        }
+        lines.push(format!(
+            "case-result|case={case_index}|classification={}",
+            classification_label(case.classification)
+        ));
+    }
+    lines
 }
 
-fn build_direct_artifact() -> DirectArtifactV1 {
+fn input_line(case_index: usize, ordinal: usize, node: LayoutNodeV1) -> String {
+    let style = node.style();
+    let width = style.width();
+    let height = style.height();
+    let padding = style.padding();
+    format!(
+        "case-input|case={case_index}|ordinal={ordinal}|key={}|parent={}|axis={}|width={},{},{}|height={},{},{}|padding={},{},{},{}|gap={}",
+        node.key().get(),
+        parent_label(node),
+        axis_label(style.axis()),
+        width.minimum(),
+        width.preferred(),
+        width.maximum(),
+        height.minimum(),
+        height.preferred(),
+        height.maximum(),
+        padding.left(),
+        padding.right(),
+        padding.top(),
+        padding.bottom(),
+        style.gap()
+    )
+}
+
+fn parent_label(node: LayoutNodeV1) -> String {
+    match node.parent() {
+        Some(parent) => parent.get().to_string(),
+        None => "-".to_owned(),
+    }
+}
+
+const fn axis_label(axis: LayoutAxisV1) -> &'static str {
+    match axis {
+        LayoutAxisV1::Row => "row",
+        LayoutAxisV1::Column => "column",
+    }
+}
+
+fn record_fields(record: LayoutRecordV1) -> String {
+    let bounds = record.bounds();
+    format!(
+        "{},{},{},{},{}",
+        record.key().get(),
+        bounds.x(),
+        bounds.y(),
+        bounds.width(),
+        bounds.height()
+    )
+}
+
+const fn classification_label(classification: DirectClassificationV1) -> &'static str {
+    match classification {
+        DirectClassificationV1::Pass => "pass",
+        DirectClassificationV1::Adapt => "adapt",
+        DirectClassificationV1::Stop => "stop",
+    }
+}
+
+fn assert_direct_lines(lines: &[String]) {
+    assert_eq!(lines.len(), 286);
+    assert_eq!(
+        lines[0],
+        "case|index=0|name=single-fixed-root|viewport=7,5|nodes=1"
+    );
+    assert_eq!(
+        lines[1],
+        "case-input|case=0|ordinal=0|key=0|parent=-|axis=column|width=31,31,31|height=19,19,19|padding=0,0,0,0|gap=0"
+    );
+    assert_eq!(
+        lines[2],
+        "case-output|case=0|ordinal=0|oracle=0,0,0,31,19|reference=0,0,0,31,19|candidate=0,0,0,31,19"
+    );
+    assert_eq!(lines[3], "case-result|case=0|classification=pass");
+    assert!(lines.contains(&"case-input|case=9|ordinal=0|key=0|parent=-|axis=column|width=50,60,70|height=40,50,60|padding=6,7,4,5|gap=3".to_owned()));
+}
+
+pub(super) fn registered_direct_artifact_v1() -> DirectArtifactV1 {
     let reference = ReferenceStackEngineV1::new();
     let candidate = TaffyStackEngineV1::new();
     let cases = registered_layout_corpus_v1()
