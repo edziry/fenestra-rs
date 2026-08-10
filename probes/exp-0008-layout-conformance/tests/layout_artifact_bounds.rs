@@ -137,6 +137,11 @@ fn simultaneous_crossings_follow_records_line_then_artifact_priority() {
 }
 
 #[test]
+fn empty_artifact_is_rejected() {
+    assert_invalid_records(&[]);
+}
+
+#[test]
 fn empty_record_is_rejected() {
     assert_invalid("");
 }

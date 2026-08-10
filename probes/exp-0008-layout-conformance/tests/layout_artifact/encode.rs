@@ -62,6 +62,14 @@ pub(super) struct LayoutArtifactErrorV1 {
 }
 
 impl LayoutArtifactErrorV1 {
+    const fn invalid_record() -> Self {
+        Self {
+            kind: LayoutArtifactErrorKindV1::InvalidRecord,
+            observed: None,
+            maximum: None,
+        }
+    }
+
     const fn limit(kind: LayoutArtifactLimitKindV1, observed: usize, maximum: usize) -> Self {
         Self {
             kind: LayoutArtifactErrorKindV1::LimitExceeded(kind),
@@ -136,24 +144,61 @@ pub(super) fn encode_layout_artifact_v1(
     lines: &[String],
     limits: LayoutArtifactLimitsV1,
 ) -> Result<LayoutArtifactV1, LayoutArtifactErrorV1> {
-    let mut source = String::new();
+    let records_limit = limits.limit(LayoutArtifactLimitKindV1::Records);
+    if lines.len() > records_limit {
+        return Err(LayoutArtifactErrorV1::limit(
+            LayoutArtifactLimitKindV1::Records,
+            lines.len(),
+            records_limit,
+        ));
+    }
+    if lines.is_empty() {
+        return Err(LayoutArtifactErrorV1::invalid_record());
+    }
+
+    let line_bytes_limit = limits.limit(LayoutArtifactLimitKindV1::LineBytes);
+    let mut artifact_bytes = Some(0usize);
     for line in lines {
-        let observed = source
-            .len()
-            .checked_add(line.len())
-            .and_then(|bytes| bytes.checked_add(1))
-            .ok_or_else(|| {
-                LayoutArtifactErrorV1::limit(
-                    LayoutArtifactLimitKindV1::ArtifactBytes,
-                    usize::MAX,
-                    limits.limit(LayoutArtifactLimitKindV1::ArtifactBytes),
-                )
-            })?;
-        let _ = observed;
+        if line.is_empty() || !line.bytes().all(|byte| (0x20..=0x7e).contains(&byte)) {
+            return Err(LayoutArtifactErrorV1::invalid_record());
+        }
+        if line.len() > line_bytes_limit {
+            return Err(LayoutArtifactErrorV1::limit(
+                LayoutArtifactLimitKindV1::LineBytes,
+                line.len(),
+                line_bytes_limit,
+            ));
+        }
+        let encoded_line_bytes = line.len().checked_add(1);
+        artifact_bytes = artifact_bytes.and_then(|bytes| {
+            encoded_line_bytes.and_then(|line_bytes| bytes.checked_add(line_bytes))
+        });
+    }
+
+    let artifact_bytes_limit = limits.limit(LayoutArtifactLimitKindV1::ArtifactBytes);
+    let artifact_bytes = artifact_bytes.ok_or_else(|| artifact_bytes_error(limits))?;
+    if artifact_bytes > artifact_bytes_limit {
+        return Err(LayoutArtifactErrorV1::limit(
+            LayoutArtifactLimitKindV1::ArtifactBytes,
+            artifact_bytes,
+            artifact_bytes_limit,
+        ));
+    }
+
+    let mut source = String::with_capacity(artifact_bytes);
+    for line in lines {
         source.push_str(line);
         source.push('\n');
     }
     Ok(LayoutArtifactV1 {
         source: source.into_boxed_str(),
     })
+}
+
+fn artifact_bytes_error(limits: LayoutArtifactLimitsV1) -> LayoutArtifactErrorV1 {
+    LayoutArtifactErrorV1::limit(
+        LayoutArtifactLimitKindV1::ArtifactBytes,
+        usize::MAX,
+        limits.limit(LayoutArtifactLimitKindV1::ArtifactBytes),
+    )
 }
