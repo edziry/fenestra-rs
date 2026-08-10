@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -22,10 +24,38 @@ use super::support::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct MilestoneV1 {
-    generation: u64,
+    receipt_generation: Option<u64>,
+    projection_generation: u64,
     invalidation: InvalidationSet,
     mutation_count: usize,
+    oracle_projection: NormalizedHeadlessProjectionV1,
     projection: NormalizedHeadlessProjectionV1,
+}
+
+impl MilestoneV1 {
+    pub(super) const fn receipt_generation(&self) -> Option<u64> {
+        self.receipt_generation
+    }
+
+    pub(super) const fn projection_generation(&self) -> u64 {
+        self.projection_generation
+    }
+
+    pub(super) const fn invalidation(&self) -> InvalidationSet {
+        self.invalidation
+    }
+
+    pub(super) const fn mutation_count(&self) -> usize {
+        self.mutation_count
+    }
+
+    pub(super) const fn oracle_projection(&self) -> &NormalizedHeadlessProjectionV1 {
+        &self.oracle_projection
+    }
+
+    pub(super) const fn projection(&self) -> &NormalizedHeadlessProjectionV1 {
+        &self.projection
+    }
 }
 
 pub(super) struct LaneRunV1 {
@@ -235,16 +265,18 @@ fn observe_milestone_v1(
         None
     );
 
-    let mutation_count = receipt.map_or(0, |receipt| {
+    let (receipt_generation, mutation_count) = receipt.map_or((None, 0), |receipt| {
         assert_eq!(receipt.generation(), snapshot.generation());
         assert_eq!(receipt.invalidation(), invalidation);
-        receipt.mutations().len()
+        (Some(receipt.generation().get()), receipt.mutations().len())
     });
     assert_eq!(mutation_count, usize::from(receipt.is_some()));
     MilestoneV1 {
-        generation,
+        receipt_generation,
+        projection_generation: generation,
         invalidation,
         mutation_count,
+        oracle_projection: expected,
         projection: observed.projection().clone(),
     }
 }
