@@ -154,10 +154,18 @@ validation error. The adapter validates every candidate scalar against its
 ceiling in viewport then node/field order after core input validation and before
 constructing a candidate tree. A scalar at 4096 is admitted and 4097 is a typed
 `CoordinateLimit` refusal while remaining valid for the integer reference. Its
-output-domain validation includes the edge ceiling and follows the record
-priority above. Taffy's default pixel rounding is disabled; the adapter reads
-unrounded relative layout, accumulates absolute origins, validates finite and
-range, and applies the Fenestra cumulative-edge rule exactly once.
+output-domain validation first rejects non-finite raw `x`, `y`, `width`, and
+`height` values in record/field order, then rejects negative raw values in the
+same order. It next accumulates unrounded absolute edges in record order, with
+the horizontal near/far edge before the vertical near/far edge. Every raw
+absolute near and far edge must remain finite, nonnegative, and at or below the
+524288 ceiling before rounding. Only then does the adapter apply the Fenestra
+cumulative-edge rule exactly once. Thus a raw edge above the ceiling cannot be
+admitted merely because rounding would move it back to the ceiling. These
+failures are classified as `NonFiniteOutput`, `NegativeOutput`, and
+`OutputEdgeLimit`, respectively, before mapping to the neutral
+`UnrepresentableOutput` engine result. Taffy's default pixel rounding is
+disabled throughout this path.
 
 ## Corpus
 
