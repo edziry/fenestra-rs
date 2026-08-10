@@ -179,8 +179,7 @@ The version 1 corpus contains these valid families:
 14. zero-height child among nonzero siblings and combined with nonzero gap;
 15. `0xN`, `Nx0`, and `0x0` viewports with unchanged bounds;
 16. exact node, depth, child, and candidate scalar ceilings;
-17. the registered WU-0008 vertical runtime fixture, including a child wider
-    than its parent;
+17. the registered WU-0008 vertical runtime fixture;
 18. the keyed runtime sequence after insert, move, update, remove, and resize.
 
 Invalid families cover empty input, second root, non-dense and reordered keys,
