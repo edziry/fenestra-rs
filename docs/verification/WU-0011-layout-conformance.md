@@ -1,11 +1,13 @@
 # WU-0011 layout conformance verification
 
-Status: local verification complete; Windows pending
-Local result: pass
-Cross-platform result: pending
+Status: verification complete
+Linux result: pass
+Cross-platform result: pass
 Date: 2026-08-10
 Branch: `experiment/layout-conformance`
 Evidence source commit: `a97533767672232843e3b06dbb9b40bc997a900a`
+Windows verification source commit:
+`6f2ce5651dfc185dbbc53d6d1fb9d83e805cf228`
 Research baseline: `fenestra-research` commit
 `176c42139776ed9f1ef879cd135bddadaf12a9da`
 
@@ -241,18 +243,38 @@ Rust and Markdown file remains below 400 lines.
 
 ## Windows verification
 
-Status: pending.
+Status: pass.
 
-No Windows run is recorded for the evidence source commit. The versioned
-[CI workflow](../../.github/workflows/ci.yml) runs only for a pull request or a
-push to `main`, so no Windows source commit, runner result, or artifact hash is
-claimed before remote integration.
+The pure gate ran on an authorized SSH Windows host: Microsoft Windows 11 Home
+10.0.26200, 64-bit, with rustc and Cargo 1.97.1, LLVM 22.1.6, and host target
+`x86_64-pc-windows-gnu`. A `git archive` of clean source commit `6f2ce565` was
+expanded into a temporary staging directory without repository metadata. A
+post-gate comparison of relative path, size, and SHA-256 matched all 623 tracked
+files against tree `554eedc0ef2a7d1d0e29d705224f4c4892ef81ab`; no source file
+changed. Build output used a dedicated `CARGO_TARGET_DIR` whose path contained
+spaces.
 
-When remote integration triggers CI, the existing `windows-2025` workspace
-matrix is sufficient for the required WU-0011 pure test gate because the layout
-package and probe are workspace members and their full conformance suites have
-no native presentation dependency. Until that matrix passes for the review
-tree, WU-0011's cross-platform exit remains pending.
+The following commands passed on that exact staged tree:
+
+```text
+cargo fmt --all -- --check
+cargo test --workspace --all-targets --all-features --locked
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+set "RUSTDOCFLAGS=-D warnings -D missing-docs" && cargo doc --workspace --all-features --no-deps --locked
+```
+
+The workspace listed and ran 821 harness tests; the layout probe listed and ran
+64. The Windows artifact independently measured 50,835 bytes, 412 LF lines, no
+CR, maximum line length 385, one final LF, and SHA-256
+`0e7a0d7c7133b80a9ab0375c9adfbdb2395c9fd0decd01968f4b29bfcb768959`.
+These observations close the Windows pure gate without a Git push, pull
+request, or merge.
+
+This was a target-native SSH verification, not a hosted CI run. It does not
+claim MSVC coverage, interactive Win32 presentation, installer behavior,
+platform parity, or Windows product support. The versioned
+[CI workflow](../../.github/workflows/ci.yml) remains the integration gate when
+the branch is later reviewed or merged remotely.
 
 ## Mobile preparation decision
 
@@ -267,8 +289,8 @@ mobile compilation, lifecycle, input, safe-area, or support claim is made.
 
 ```text
 WU-0011 implementation status: complete
-WU-0011 local result: pass
-WU-0011 cross-platform result: pending Windows pure gate
+WU-0011 Linux result: pass
+WU-0011 cross-platform result: pass
 EXP-0008 status: open; bounded stack subset pass; no candidate selected
 WU-0012 implementation status: deferred; no trigger entered
 ```

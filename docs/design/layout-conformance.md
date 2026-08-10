@@ -1,6 +1,6 @@
 # WU-0011 layout conformance plan
 
-Status: implemented; local verification complete; Windows pending
+Status: implemented; verification complete
 Work unit: WU-0011
 Research baseline: `fenestra-research` commit
 `176c42139776ed9f1ef879cd135bddadaf12a9da`
