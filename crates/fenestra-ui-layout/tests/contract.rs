@@ -231,8 +231,6 @@ fn expected_input_error_kinds() -> &'static [LayoutInputErrorKindV1] {
 
     &[
         LimitExceeded(LayoutLimitKindV1::Nodes),
-        LimitExceeded(LayoutLimitKindV1::Depth),
-        LimitExceeded(LayoutLimitKindV1::ChildrenPerNode),
         EmptyInput,
         InvalidRootKey,
         RootHasParent,
@@ -240,6 +238,8 @@ fn expected_input_error_kinds() -> &'static [LayoutInputErrorKindV1] {
         MissingParent,
         ForwardParent,
         InvalidPreorder,
+        LimitExceeded(LayoutLimitKindV1::Depth),
+        LimitExceeded(LayoutLimitKindV1::ChildrenPerNode),
         NegativeViewport(Width),
         NegativeViewport(Height),
         NegativeConstraint {
