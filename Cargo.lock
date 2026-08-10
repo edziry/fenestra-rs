@@ -314,6 +314,10 @@ name = "fenestra-ui-ir"
 version = "0.1.0"
 
 [[package]]
+name = "fenestra-ui-layout"
+version = "0.1.0"
+
+[[package]]
 name = "fenestra-ui-macros"
 version = "0.1.0"
 dependencies = [
