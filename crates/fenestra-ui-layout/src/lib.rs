@@ -6,6 +6,7 @@ mod engine;
 mod error;
 mod limits;
 mod model;
+mod reference;
 mod validation;
 mod vocabulary;
 

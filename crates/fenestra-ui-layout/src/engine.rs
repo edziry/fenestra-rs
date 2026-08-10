@@ -1,10 +1,9 @@
 use std::panic::{RefUnwindSafe, UnwindSafe};
 
-use crate::error::{
-    LayoutEngineErrorKindV1, LayoutEngineErrorV1, LayoutErrorLocationV1, LayoutErrorV1,
-};
+use crate::error::{LayoutEngineErrorV1, LayoutErrorV1};
 use crate::limits::LayoutLimitsV1;
 use crate::model::{LayoutInputV1, LayoutNodeV1, LayoutOutputV1, LayoutViewportV1};
+use crate::reference::compute_reference_stack_v1;
 use crate::validation::{validate_input_v1, validate_output_v1};
 
 /// Opaque proof that complete version-1 core input validation accepted one
@@ -71,11 +70,8 @@ impl ReferenceStackEngineV1 {
 impl LayoutEngineV1 for ReferenceStackEngineV1 {
     fn compute(
         &self,
-        _input: ValidatedLayoutInputV1<'_>,
+        input: ValidatedLayoutInputV1<'_>,
     ) -> Result<LayoutOutputV1, LayoutEngineErrorV1> {
-        Err(LayoutEngineErrorV1::new(
-            LayoutEngineErrorKindV1::InvariantViolation,
-            LayoutErrorLocationV1::Input,
-        ))
+        compute_reference_stack_v1(input)
     }
 }

@@ -54,6 +54,16 @@ impl LayoutDimensionV1 {
     pub const fn maximum(self) -> i32 {
         self.maximum
     }
+
+    pub(crate) const fn resolved(self) -> i32 {
+        if self.preferred < self.minimum {
+            self.minimum
+        } else if self.preferred > self.maximum {
+            self.maximum
+        } else {
+            self.preferred
+        }
+    }
 }
 
 /// Raw border-box padding for one layout node.

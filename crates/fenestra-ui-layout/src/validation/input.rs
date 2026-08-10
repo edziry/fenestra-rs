@@ -236,14 +236,14 @@ fn validate_padding_fit(nodes: &[LayoutNodeV1]) -> Result<(), InputValidationFai
         let style = node.style();
         let padding = style.padding();
         let horizontal = i64::from(padding.left()) + i64::from(padding.right());
-        if horizontal > i64::from(resolved_extent(style.width())) {
+        if horizontal > i64::from(style.width().resolved()) {
             return Err(node_failure(
                 LayoutInputErrorKindV1::PaddingExceedsExtent(LayoutExtentV1::Width),
                 index,
             ));
         }
         let vertical = i64::from(padding.top()) + i64::from(padding.bottom());
-        if vertical > i64::from(resolved_extent(style.height())) {
+        if vertical > i64::from(style.height().resolved()) {
             return Err(node_failure(
                 LayoutInputErrorKindV1::PaddingExceedsExtent(LayoutExtentV1::Height),
                 index,
@@ -251,16 +251,6 @@ fn validate_padding_fit(nodes: &[LayoutNodeV1]) -> Result<(), InputValidationFai
         }
     }
     Ok(())
-}
-
-fn resolved_extent(dimension: LayoutDimensionV1) -> i32 {
-    if dimension.preferred() < dimension.minimum() {
-        dimension.minimum()
-    } else if dimension.preferred() > dimension.maximum() {
-        dimension.maximum()
-    } else {
-        dimension.preferred()
-    }
 }
 
 fn validate_gaps(nodes: &[LayoutNodeV1]) -> Result<(), InputValidationFailureV1> {
